@@ -64,6 +64,8 @@ add_library(core
   gpu_helpers.h
   gpu_hw.cpp
   gpu_hw.h
+  gpu_texture_debugger.cpp
+  gpu_texture_debugger.h
   gpu_hw_shadergen.cpp
   gpu_hw_shadergen.h
   gpu_hw_texture_cache.cpp
@@ -97,6 +99,13 @@ add_library(core
   memory_card_image.h
   memory_scanner.cpp
   memory_scanner.h
+  tas_determinism.cpp
+  tas_determinism.h
+  tas_movie_file.cpp
+  tas_movie_file.h
+  tas_session.cpp
+  tas_session.h
+  tas_types.h
   mips_encoder.h
   multitap.cpp
   multitap.h

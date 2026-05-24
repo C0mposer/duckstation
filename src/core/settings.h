@@ -330,6 +330,16 @@ struct Settings : public GPUSettings
   bool load_devices_from_save_states : 1 = false;
 
   u16 rewind_save_slots = 10;
+
+  /// TAStudio-style savestate history for TAS seeking (greenzone). Tiered capture + memory cap.
+  u32 tas_greenzone_max_mb = 512;
+  u32 tas_greenzone_tail_interval = 4;
+  u32 tas_greenzone_mid_interval = 20;
+  u32 tas_greenzone_ancient_interval = 400;
+  u32 tas_greenzone_tail_window_frames = 500;
+  u32 tas_greenzone_mid_window_frames = 4000;
+  u32 tas_greenzone_seek_capture_interval = 120;
+
   u8 runahead_frames = 0;
 
   SaveStateCompressionMode save_state_compression = DEFAULT_SAVE_STATE_COMPRESSION_MODE;
@@ -405,6 +415,8 @@ struct Settings : public GPUSettings
 #ifndef __ANDROID__
   u16 gdb_server_port = DEFAULT_GDB_SERVER_PORT;
   bool enable_gdb_server = false;
+  u16 mcp_server_port = DEFAULT_MCP_SERVER_PORT;
+  bool enable_mcp_server = false;
 #endif
 
   ALWAYS_INLINE bool IsRunaheadEnabled() const { return (runahead_frames > 0); }
@@ -661,6 +673,7 @@ struct Settings : public GPUSettings
   static constexpr bool DEFAULT_FAST_BOOT_VALUE = true;
   static constexpr bool DEFAULT_ACHIEVEMENT_BADGE_PREFETCH = false;
 #endif
+  static constexpr u16 DEFAULT_MCP_SERVER_PORT = 9235;
 };
 
 ALIGN_TO_CACHE_LINE extern Settings g_settings;        // CPU thread copy.

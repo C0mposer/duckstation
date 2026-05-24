@@ -431,7 +431,7 @@
     <string>Go To PC</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+P</string>
+    <string>Ctrl+Shift+P</string>
    </property>
   </action>
   <action name="actionGoToAddress">

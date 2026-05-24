@@ -1062,7 +1062,18 @@ std::unique_ptr<VulkanDownloadTexture> VulkanDownloadTexture::Create(u32 width, 
       return {};
     }
 
-    map_ptr = static_cast<u8*>(memory);
+    // Map once so host reads/invalidates are valid (imported memory is not a VMA allocation).
+    void* mapped_base = nullptr;
+    const VkResult map_res = vkMapMemory(dev.GetVulkanDevice(), dev_memory, 0, VK_WHOLE_SIZE, 0, &mapped_base);
+    if (map_res != VK_SUCCESS)
+    {
+      Vulkan::SetErrorObject(error, "vkMapMemory() failed for imported download buffer: ", map_res);
+      vkDestroyBuffer(dev.GetVulkanDevice(), buffer, nullptr);
+      vkFreeMemory(dev.GetVulkanDevice(), dev_memory, nullptr);
+      return {};
+    }
+
+    map_ptr = static_cast<u8*>(mapped_base) + memory_offset;
   }
 
   return std::unique_ptr<VulkanDownloadTexture>(new VulkanDownloadTexture(width, height, format, allocation, dev_memory,
@@ -1144,8 +1155,24 @@ bool VulkanDownloadTexture::Map(u32 x, u32 y, u32 width, u32 height)
   {
     u32 copy_offset, copy_size, copy_rows;
     GetTransferSize(x, y, width, height, m_current_pitch, &copy_offset, &copy_size, &copy_rows);
-    vmaInvalidateAllocation(VulkanDevice::GetInstance().GetAllocator(), m_allocation, copy_offset,
-                            m_current_pitch * copy_rows);
+    VulkanDevice& dev = VulkanDevice::GetInstance();
+    const VkDeviceSize invalidate_size = static_cast<VkDeviceSize>(m_current_pitch) * static_cast<VkDeviceSize>(copy_rows);
+
+    if (m_allocation != VK_NULL_HANDLE)
+    {
+      vmaInvalidateAllocation(dev.GetAllocator(), m_allocation, copy_offset, invalidate_size);
+    }
+    else if (m_memory != VK_NULL_HANDLE)
+    {
+      // Imported host memory (e.g. g_vram): no VMA allocation; invalidate device writes for CPU reads.
+      const VkMappedMemoryRange range = {VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+                                         nullptr,
+                                         m_memory,
+                                         m_memory_offset + static_cast<VkDeviceSize>(copy_offset),
+                                         invalidate_size};
+      vkInvalidateMappedMemoryRanges(dev.GetVulkanDevice(), 1, &range);
+    }
+
     m_needs_cache_invalidate = false;
   }
 

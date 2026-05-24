@@ -5,6 +5,7 @@
 #include "autoupdaterdialog.h"
 #include "displaywidget.h"
 #include "logwindow.h"
+#include "duckstation_mcpserver.h"
 #include "mainwindow.h"
 #include "qtprogresscallback.h"
 #include "qtutils.h"
@@ -861,6 +862,14 @@ bool QtHost::LoadResources(Error* error)
 
 void Host::LoadSettings(const SettingsInterface& si, std::unique_lock<std::mutex>& lock)
 {
+  // System::LoadSettings() refreshed g_settings from disk before calling here. MainWindow is created
+  // before the core thread starts, so QtMcpServerInitialize ran with defaults; sync MCP now that INI
+  // values (e.g. EnableMCPServer) are loaded.
+  (void)si;
+  (void)lock;
+#ifndef __ANDROID__
+  Host::RunOnUIThread([] { QtMcpServerSyncFromSettings(); });
+#endif
 }
 
 void Host::CheckForSettingsChanges(const Settings& old_settings)
@@ -919,6 +928,10 @@ void CoreThread::applySettings(bool display_osd_messages /* = false */)
   }
 
   System::ApplySettings(display_osd_messages);
+
+#ifndef __ANDROID__
+  Host::RunOnUIThread([] { QtMcpServerSyncFromSettings(); });
+#endif
 }
 
 void CoreThread::reloadGameSettings(bool display_osd_messages /* = false */)
@@ -1670,6 +1683,17 @@ void Host::RunOnUIThread(std::function<void()> function, bool block /* = false*/
                             block ? Qt::BlockingQueuedConnection : Qt::QueuedConnection, std::move(function));
 }
 
+void Host::OnEmulatedFrameEnd()
+{
+  if (!g_main_window)
+    return;
+
+  Host::RunOnUIThread([]() {
+    if (g_main_window)
+      g_main_window->notifyEmulatedFrameEndForTools();
+  });
+}
+
 void Host::QueueAsyncTask(std::function<void()> function)
 {
   QtHost::s_async_task_queue.SubmitTask(std::move(function));
@@ -2099,7 +2123,7 @@ void CoreThread::updateBackgroundControllerPollInterval()
 
 int CoreThread::getBackgroundControllerPollInterval() const
 {
-  if (GDBServer::HasAnyClients())
+  if (GDBServer::HasAnyClients() || QtMcpServerHasClients())
     return GDB_SERVER_POLLING_INTERVAL;
   else if (m_video_thread_run_idle)
     return FULLSCREEN_UI_CONTROLLER_POLLING_INTERVAL;

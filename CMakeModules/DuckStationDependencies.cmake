@@ -102,7 +102,7 @@ set(QT_NO_PRIVATE_MODULE_WARNING ON)
 if(LINUX)
   find_package(Qt6 6.11.0 REQUIRED
                 NO_DEFAULT_PATH PATHS "${DEPS_PATH}/lib/cmake/Qt6"
-                COMPONENTS Core Gui GuiPrivate Widgets LinguistTools DBus)
+                COMPONENTS Core Gui GuiPrivate Widgets LinguistTools DBus Network)
 else()
   find_package(Qt6 6.11.0 REQUIRED
                 NO_DEFAULT_PATH PATHS "${DEPS_PATH}/lib/cmake/Qt6"

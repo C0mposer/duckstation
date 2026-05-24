@@ -3,6 +3,7 @@
 
 #include "gpu_backend.h"
 #include "gpu.h"
+#include "gpu_texture_debugger.h"
 #include "gpu_sw_rasterizer.h"
 #include "host.h"
 #include "performance_counters.h"
@@ -568,6 +569,7 @@ void GPUBackend::HandleSubmitFrameCommand(const GPUBackendFramePresentationParam
 {
   // For regtest.
   Host::FrameDoneOnVideoThread(this, cmd->frame_number);
+  GPUTextureDebugger::OnFrameCompleted(this);
 
   bool needs_restore = false;
   if (cmd->media_capture)

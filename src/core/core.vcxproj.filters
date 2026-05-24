@@ -8,6 +8,7 @@
     <ClCompile Include="dma.cpp" />
     <ClCompile Include="gpu.cpp" />
     <ClCompile Include="gpu_hw.cpp" />
+    <ClCompile Include="gpu_texture_debugger.cpp" />
     <ClCompile Include="interrupt_controller.cpp" />
     <ClCompile Include="cdrom.cpp" />
     <ClCompile Include="gte.cpp" />
@@ -59,6 +60,9 @@
     <ClCompile Include="gpu_sw_rasterizer.cpp" />
     <ClCompile Include="gpu_hw_texture_cache.cpp" />
     <ClCompile Include="memory_scanner.cpp" />
+    <ClCompile Include="tas_determinism.cpp" />
+    <ClCompile Include="tas_movie_file.cpp" />
+    <ClCompile Include="tas_session.cpp" />
     <ClCompile Include="gpu_dump.cpp" />
     <ClCompile Include="cdrom_subq_replacement.cpp" />
     <ClCompile Include="performance_counters.cpp" />
@@ -85,6 +89,7 @@
     <ClInclude Include="dma.h" />
     <ClInclude Include="gpu.h" />
     <ClInclude Include="gpu_hw.h" />
+    <ClInclude Include="gpu_texture_debugger.h" />
     <ClInclude Include="interrupt_controller.h" />
     <ClInclude Include="cdrom.h" />
     <ClInclude Include="gte.h" />
@@ -141,6 +146,10 @@
     <ClInclude Include="gpu_sw_rasterizer.h" />
     <ClInclude Include="gpu_hw_texture_cache.h" />
     <ClInclude Include="memory_scanner.h" />
+    <ClInclude Include="tas_determinism.h" />
+    <ClInclude Include="tas_movie_file.h" />
+    <ClInclude Include="tas_session.h" />
+    <ClInclude Include="tas_types.h" />
     <ClInclude Include="gpu_dump.h" />
     <ClInclude Include="cdrom_subq_replacement.h" />
     <ClInclude Include="performance_counters.h" />

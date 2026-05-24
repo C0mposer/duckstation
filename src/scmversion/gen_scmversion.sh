@@ -6,7 +6,7 @@ CURDIR=$(pwd)
 if [ "$(uname -s)" = "Darwin" ]; then
   cd "$(dirname $(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$0"))"
 else
-  cd $(dirname $(readlink -f $0))
+  cd "$(dirname "$(readlink -f "$0")")"
 fi
 
 
@@ -16,7 +16,7 @@ TAG=$(git describe --dirty | tr -d '\r\n')
 VERSION=$(echo "${TAG}" | sed -E 's/-g[0-9a-f]+//')
 DATE=$(git log -1 --date=iso8601-strict --format=%cd)
 
-cd $CURDIR
+cd "$CURDIR"
 
 SIGNATURE_LINE="// ${HASH} ${BRANCH} ${TAG} ${DATE}"
 

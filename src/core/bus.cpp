@@ -6,6 +6,7 @@
 #include "cdrom.h"
 #include "cpu_code_cache.h"
 #include "cpu_core.h"
+#include "cpu_pgxp.h"
 #include "cpu_core_private.h"
 #include "cpu_disasm.h"
 #include "dma.h"
@@ -431,10 +432,43 @@ void Bus::Reset()
   }
 }
 
+bool Bus::ApplyRAMSizeFromSettings()
+{
+  if (!g_ram)
+    return false;
+
+  const bool want_8mb = g_settings.cpu_enable_8mb_ram;
+  const u32 target_size = want_8mb ? RAM_8MB_SIZE : RAM_2MB_SIZE;
+  if (g_ram_size == target_size)
+    return false;
+
+  const u32 old_size = g_ram_size;
+  SetRAMSize(want_8mb);
+  if (want_8mb && old_size < RAM_8MB_SIZE)
+    std::memset(g_ram + old_size, 0, RAM_8MB_SIZE - old_size);
+
+  RemapFastmemViews();
+
+  CPU::CodeCache::Reset();
+  CPU::PGXP::ResizeRAMValueTrackingIfNeeded();
+  CPU::g_state.bus_error = false;
+  return true;
+}
+
 bool Bus::DoState(StateWrapper& sw)
 {
   u32 ram_size = g_ram_size;
   sw.DoEx(&ram_size, 52, static_cast<u32>(RAM_2MB_SIZE));
+
+  u32 saved_ram_image_size = ram_size;
+  if (sw.IsReading())
+  {
+    if (saved_ram_image_size != RAM_2MB_SIZE && saved_ram_image_size != RAM_8MB_SIZE)
+      saved_ram_image_size = RAM_2MB_SIZE;
+
+    ram_size = g_settings.cpu_enable_8mb_ram ? RAM_8MB_SIZE : saved_ram_image_size;
+  }
+
   if (ram_size != g_ram_size)
   {
     const bool using_8mb_ram = (ram_size == RAM_8MB_SIZE);
@@ -447,7 +481,18 @@ bool Bus::DoState(StateWrapper& sw)
   sw.Do(&g_bios_access_time);
   sw.Do(&g_cdrom_access_time);
   sw.Do(&g_spu_access_time);
-  sw.DoBytes(g_ram, g_ram_size);
+
+  if (sw.IsReading() && g_ram_size > saved_ram_image_size)
+  {
+    sw.DoBytes(g_ram, saved_ram_image_size);
+    const u32 clear_len = g_ram_size - saved_ram_image_size;
+    if (clear_len != 0)
+      std::memset(g_ram + saved_ram_image_size, 0, clear_len);
+  }
+  else
+  {
+    sw.DoBytes(g_ram, g_ram_size);
+  }
 
   if (sw.GetVersion() < 58) [[unlikely]]
   {
@@ -465,6 +510,8 @@ bool Bus::DoState(StateWrapper& sw)
   sw.Do(&s_tty_line_buffer);
 
   sw.DoEx(&s_kernel_initialize_hook_run, 68, true);
+
+  CPU::PGXP::ResizeRAMValueTrackingIfNeeded();
 
   return !sw.HasError();
 }
@@ -839,6 +886,10 @@ PhysicalMemoryAddress Bus::GetMemoryRegionStart(MemoryRegion region)
 
 PhysicalMemoryAddress Bus::GetMemoryRegionEnd(MemoryRegion region)
 {
+  // Main RAM is contiguous in host memory for 2MB or 8MB (dev console); mirrors stay 2MB slices.
+  if (region == MemoryRegion::RAM)
+    return (g_ram_size != 0) ? g_ram_size : RAM_2MB_SIZE;
+
   return std::get<1>(s_code_region_ranges[static_cast<u32>(region)]);
 }
 

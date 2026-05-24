@@ -14,6 +14,9 @@
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QMainWindow>
 #include <QtWidgets/QMenu>
+#include <array>
+
+class QToolBar;
 #include <memory>
 #include <optional>
 
@@ -33,6 +36,10 @@ class MemoryCardEditorWindow;
 class DebuggerWindow;
 class MemoryScannerWindow;
 class MemoryEditorWindow;
+class RamWatchWindow;
+class TasEditorWindow;
+class TextureViewerWindow;
+class VRAMViewerWindow;
 class CoverDownloadWindow;
 
 struct SystemBootParameters;
@@ -103,6 +110,9 @@ public:
   /// Returns true if there is any display widget, main or otherwise.
   bool hasDisplayWidget() const;
 
+  /// Game/output surface widget when present (separate window, embedded in main, or fullscreen container child).
+  DisplayWidget* getDisplayWidget() const { return m_display_widget; }
+
   /// Accessors for the status bar widgets, updated by the emulation thread.
   ALWAYS_INLINE QLabel* getStatusRendererWidget() const { return m_status_renderer_widget; }
   ALWAYS_INLINE QLabel* getStatusResolutionWidget() const { return m_status_resolution_widget; }
@@ -117,7 +127,10 @@ public:
   /// Returns pointer to settings window.
   SettingsWindow* getSettingsWindow();
   ControllerSettingsWindow* getControllerSettingsWindow();
-  MemoryEditorWindow* getMemoryEditorWindow();
+  MemoryEditorWindow* getMemoryEditorWindow(u32 instance_number = 1);
+  RamWatchWindow* getRamWatchWindow();
+  TextureViewerWindow* getTextureViewerWindow();
+  VRAMViewerWindow* getVRAMViewerWindow();
 
   /// Updates debug menu visibility (hides if disabled).
   void updateDebugMenuVisibility();
@@ -127,10 +140,18 @@ public:
 
   void refreshGameList(bool invalidate_cache);
   void cancelGameListRefresh();
+
+  /// Re-applies freeze highlighting in memory editor, RAM Watch, and RAM Search using all registered freeze lists.
+  void refreshGlobalMemoryFreezeDecorations();
+
+  /// Opens the CPU debugger (unless blocked) and refreshes its breakpoint list from the core.
+  void ensureDebuggerVisibleAndRefreshBreakpoints();
   QIcon getIconForGame(const QString& path);
   void refreshAchievementProgress();
 
   void runOnUIThread(const std::function<void()>& func);
+  /// Queued from the core thread once per emulated frame for tools that need frame cadence (e.g. RAM search).
+  void notifyEmulatedFrameEndForTools();
   void requestShutdown(bool allow_confirm, bool allow_save_to_state, bool save_state, bool check_safety,
                        bool check_pause, bool exit_fullscreen_ui, bool quit_afterwards);
   void requestExit(bool allow_confirm = true);
@@ -156,6 +177,7 @@ protected:
   void dropEvent(QDropEvent* event) override;
   void moveEvent(QMoveEvent* event) override;
   void resizeEvent(QResizeEvent* event) override;
+  bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
   /// Initializes the window. Call once at startup.
@@ -259,6 +281,14 @@ private:
 
   void onToolbarContextMenuRequested(const QPoint& pos);
   void onToolbarTopLevelChanged(bool top_level);
+  void installMenuFavoriteEventFilters();
+  void ensureMenuFavoriteEventFilter(QMenu* menu);
+  bool doesQMenuBelongToMainWindow(const QMenu* menu) const;
+  void addMenuActionToFavorites(QAction* action);
+  void removeMenuActionFromFavorites(QAction* action);
+  void saveMenuFavoriteActionsToSettings();
+  void loadMenuFavoriteActionsFromSettings();
+  void updateFavoritesMenuState();
 
   void onStartFileActionTriggered();
   void onStartDiscActionTriggered();
@@ -299,7 +329,12 @@ private:
   void onAboutActionTriggered();
   void onToolsMemoryCardEditorTriggered();
   void onToolsMemoryEditorTriggered();
+  void onToolsMemoryEditor2Triggered();
   void onToolsMemoryScannerTriggered();
+  void onToolsRamWatchTriggered();
+  void onToolsTasEditorTriggered();
+  void onToolsTextureViewerTriggered();
+  void onToolsVRAMViewerTriggered();
   void onToolsISOBrowserTriggered();
   void onToolsCoverDownloaderTriggered();
   void onToolsDownloadAchievementGameIconsTriggered();
@@ -335,6 +370,8 @@ private:
   QLabel* m_status_resolution_widget = nullptr;
 
   QMenu* m_settings_toolbar_menu = nullptr;
+  QMenu* m_favorites_menu = nullptr;
+  QAction* m_favorites_empty_action = nullptr;
 
   struct
   {
@@ -354,7 +391,15 @@ private:
   MemoryCardEditorWindow* m_memory_card_editor_window = nullptr;
   DebuggerWindow* m_debugger_window = nullptr;
   MemoryScannerWindow* m_memory_scanner_window = nullptr;
-  MemoryEditorWindow* m_memory_editor_window = nullptr;
+  std::array<MemoryEditorWindow*, 2> m_memory_editor_windows = {};
+  RamWatchWindow* m_ram_watch_window = nullptr;
+  TasEditorWindow* m_tas_editor_window = nullptr;
+  TextureViewerWindow* m_texture_viewer_window = nullptr;
+  VRAMViewerWindow* m_vram_viewer_window = nullptr;
+  QAction* m_action_memory_editor_2 = nullptr;
+  QAction* m_action_ram_watch = nullptr;
+  QAction* m_action_texture_viewer = nullptr;
+  QAction* m_action_vram_viewer = nullptr;
   CoverDownloadWindow* m_cover_download_window = nullptr;
 
   bool m_relative_mouse_mode = false;

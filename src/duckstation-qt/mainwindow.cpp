@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: CC-BY-NC-ND-4.0
 
 #include "mainwindow.h"
+#include "duckstation_mcpserver.h"
 #include "aboutdialog.h"
 #include "achievementlogindialog.h"
 #include "autoupdaterdialog.h"
@@ -16,7 +17,11 @@
 #include "logwindow.h"
 #include "memorycardeditorwindow.h"
 #include "memoryeditorwindow.h"
+#include "ramwatchwindow.h"
+#include "taseditorwindow.h"
+#include "tasstartupdialog.h"
 #include "memoryscannerwindow.h"
+#include "textureviewerwindow.h"
 #include "qthost.h"
 #include "qtprogresscallback.h"
 #include "qtutils.h"
@@ -24,6 +29,7 @@
 #include "selectdiscdialog.h"
 #include "settingswindow.h"
 #include "settingwidgetbinder.h"
+#include "vramviewerwindow.h"
 
 #include "core/achievements.h"
 #include "core/cheats.h"
@@ -33,6 +39,8 @@
 #include "core/memory_card.h"
 #include "core/settings.h"
 #include "core/system.h"
+#include "core/tas_determinism.h"
+#include "core/tas_session.h"
 
 #include "util/cd_image.h"
 #include "util/gpu_device.h"
@@ -54,11 +62,20 @@
 #include <QtGui/QGuiApplication>
 #include <QtGui/QShortcut>
 #include <QtGui/QWindowStateChangeEvent>
+#include <QtWidgets/QDialog>
 #include <QtWidgets/QFileDialog>
+#include <QtWidgets/QMessageBox>
 #include <QtWidgets/QInputDialog>
+#include <QtWidgets/QMenuBar>
 #include <QtWidgets/QProgressBar>
 #include <QtWidgets/QStyleFactory>
+#include <QtWidgets/QToolBar>
+
+#include <QtGui/QContextMenuEvent>
+#include <QtGui/QMouseEvent>
 #include <cmath>
+#include <memory>
+#include <string>
 
 #include "moc_mainwindow.cpp"
 
@@ -103,6 +120,8 @@ static constexpr std::pair<const char*, QAction * Ui::MainWindow::*> s_toolbar_a
 static constexpr const char* DEFAULT_TOOLBAR_ACTIONS =
   "StartFile,StartBIOS,FullscreenUI,PowerOff,Reset,Pause,ChangeDisc,Screenshot,LoadState,SaveState,Fullscreen,Settings,"
   "ControllerSettings";
+
+static constexpr char MENU_FAVORITE_ACTION_NAMES_KEY[] = "MenuFavoriteActionNames";
 
 static constexpr char DISC_IMAGE_FILTER[] = QT_TRANSLATE_NOOP(
   "MainWindow", "All File Types (*.bin *.img *.iso *.cue *.chd *.cpe *.ecm *.mds *.pbp *.ccd *.elf *.exe *.psexe "
@@ -204,6 +223,8 @@ void MainWindow::initialize()
   updateDisplayRelatedActions();
   updateWindowTitle();
   connectSignals();
+
+  QtMcpServerInitialize(this);
 
   switchToGameListView();
 }
@@ -845,7 +866,12 @@ void MainWindow::recreate()
 void MainWindow::destroySubWindows()
 {
   QtUtils::CloseAndDeleteWindow(m_cover_download_window);
-  QtUtils::CloseAndDeleteWindow(m_memory_editor_window);
+  for (MemoryEditorWindow*& memory_editor_window : m_memory_editor_windows)
+    QtUtils::CloseAndDeleteWindow(memory_editor_window);
+  QtUtils::CloseAndDeleteWindow(m_ram_watch_window);
+  QtUtils::CloseAndDeleteWindow(m_tas_editor_window);
+  QtUtils::CloseAndDeleteWindow(m_texture_viewer_window);
+  QtUtils::CloseAndDeleteWindow(m_vram_viewer_window);
   QtUtils::CloseAndDeleteWindow(m_memory_scanner_window);
   QtUtils::CloseAndDeleteWindow(m_debugger_window);
   QtUtils::CloseAndDeleteWindow(m_memory_card_editor_window);
@@ -1907,6 +1933,35 @@ void MainWindow::setupAdditionalUi()
   QtUtils::StylePopupMenu(m_settings_toolbar_menu);
   m_settings_toolbar_menu->addAction(m_ui.actionSettings);
   m_settings_toolbar_menu->addAction(m_ui.actionViewGameProperties);
+  ensureMenuFavoriteEventFilter(m_settings_toolbar_menu);
+
+  m_action_memory_editor_2 = new QAction(tr("Memory Editor #2"), this);
+  m_action_memory_editor_2->setObjectName("actionMemoryEditor2"_L1);
+  m_action_memory_editor_2->setToolTip(tr("Opens the second memory editor window."));
+  m_action_memory_editor_2->setIcon(m_ui.actionMemoryEditor->icon());
+  m_ui.menu_Tools->insertAction(m_ui.actionMemoryScanner, m_action_memory_editor_2);
+
+  m_action_ram_watch = new QAction(tr("RAM Watch"), this);
+  m_action_ram_watch->setObjectName("actionRamWatch"_L1);
+  m_action_ram_watch->setToolTip(tr("Opens the RAM watch window."));
+  m_action_ram_watch->setIcon(m_ui.actionMemoryScanner->icon());
+  m_ui.menu_Tools->insertAction(m_ui.actionMemoryScanner, m_action_ram_watch);
+
+  m_action_texture_viewer = new QAction(tr("Texture Viewer"), this);
+  m_action_texture_viewer->setObjectName("actionTextureViewer"_L1);
+  m_action_texture_viewer->setToolTip(tr("Opens the live texture viewer/editor."));
+  m_action_texture_viewer->setIcon(m_ui.actionMemoryEditor->icon());
+  m_ui.menu_Tools->insertAction(m_ui.actionMemoryScanner, m_action_texture_viewer);
+
+  m_action_vram_viewer = new QAction(tr("VRAM Viewer"), this);
+  m_action_vram_viewer->setObjectName("actionVRAMViewer"_L1);
+  m_action_vram_viewer->setToolTip(tr("Opens the VRAM viewer."));
+  m_action_vram_viewer->setIcon(m_ui.actionMemoryEditor->icon());
+  m_ui.menu_Tools->insertAction(m_ui.actionMemoryScanner, m_action_vram_viewer);
+
+  // Place RAM Search directly under RAM Watch (RAM Watch is inserted just before the scanner action).
+  m_ui.menu_Tools->removeAction(m_ui.actionMemoryScanner);
+  m_ui.menu_Tools->insertAction(m_action_texture_viewer, m_ui.actionMemoryScanner);
 
   // View > Sort By
   {
@@ -1977,6 +2032,221 @@ void MainWindow::setupAdditionalUi()
 #endif
 
   QtUtils::StyleChildMenus(this);
+
+  m_favorites_menu = new QMenu(tr("Fa&vorites"), this);
+  m_favorites_menu->setObjectName(QStringLiteral("menuFavorites"));
+  QtUtils::StylePopupMenu(m_favorites_menu);
+  m_favorites_empty_action = m_favorites_menu->addAction(tr("(No Favorites)"));
+  m_favorites_empty_action->setEnabled(false);
+  m_ui.menuBar->insertMenu(m_ui.menuHelp->menuAction(), m_favorites_menu);
+  ensureMenuFavoriteEventFilter(m_favorites_menu);
+
+  installMenuFavoriteEventFilters();
+  loadMenuFavoriteActionsFromSettings();
+  updateFavoritesMenuState();
+}
+
+void MainWindow::installMenuFavoriteEventFilters()
+{
+  const QList<QMenu*> menus = findChildren<QMenu*>(QString(), Qt::FindChildrenRecursively);
+  for (QMenu* const m : menus)
+    ensureMenuFavoriteEventFilter(m);
+}
+
+void MainWindow::ensureMenuFavoriteEventFilter(QMenu* menu)
+{
+  if (!menu || menu->property("duckMenuFavoriteFilter").toBool())
+    return;
+
+  menu->installEventFilter(this);
+  menu->setProperty("duckMenuFavoriteFilter", true);
+}
+
+bool MainWindow::doesQMenuBelongToMainWindow(const QMenu* menu) const
+{
+  if (!menu)
+    return false;
+
+  for (const QWidget* w = menu->parentWidget(); w; w = w->parentWidget())
+  {
+    if (w == this)
+      return true;
+  }
+
+  for (const QAction* a : menu->actions())
+  {
+    if (a->isSeparator())
+      continue;
+    for (const QObject* o = a; o; o = o->parent())
+    {
+      if (o == this)
+        return true;
+    }
+  }
+
+  return false;
+}
+
+void MainWindow::addMenuActionToFavorites(QAction* action)
+{
+  if (!m_favorites_menu || !action || action->isSeparator() || action->menu() ||
+      action == m_favorites_empty_action || action == m_favorites_menu->menuAction())
+    return;
+
+  for (QAction* const a : m_favorites_menu->actions())
+  {
+    if (a == action)
+      return;
+  }
+
+  m_favorites_menu->addAction(action);
+  saveMenuFavoriteActionsToSettings();
+  updateFavoritesMenuState();
+}
+
+void MainWindow::removeMenuActionFromFavorites(QAction* action)
+{
+  if (!m_favorites_menu || !action || action == m_favorites_empty_action)
+    return;
+
+  m_favorites_menu->removeAction(action);
+  saveMenuFavoriteActionsToSettings();
+  updateFavoritesMenuState();
+}
+
+void MainWindow::updateFavoritesMenuState()
+{
+  if (!m_favorites_menu || !m_favorites_empty_action)
+    return;
+
+  bool has_favorite_actions = false;
+  for (QAction* const a : m_favorites_menu->actions())
+  {
+    if (a && !a->isSeparator() && a != m_favorites_empty_action)
+    {
+      has_favorite_actions = true;
+      break;
+    }
+  }
+
+  m_favorites_empty_action->setVisible(!has_favorite_actions);
+}
+
+void MainWindow::refreshGlobalMemoryFreezeDecorations()
+{
+  for (MemoryEditorWindow* const editor : m_memory_editor_windows)
+  {
+    if (editor)
+      editor->updateFreezeHighlights();
+  }
+
+  if (m_ram_watch_window)
+    m_ram_watch_window->refreshFreezeRowBackgrounds();
+
+  if (m_memory_scanner_window)
+    m_memory_scanner_window->refreshGlobalFreezeHighlighting();
+}
+
+void MainWindow::ensureDebuggerVisibleAndRefreshBreakpoints()
+{
+  openCPUDebugger();
+  if (m_debugger_window)
+    m_debugger_window->refreshBreakpointList();
+}
+
+void MainWindow::saveMenuFavoriteActionsToSettings()
+{
+  if (!m_favorites_menu)
+    return;
+
+  QStringList names;
+  for (QAction* const a : m_favorites_menu->actions())
+  {
+    if (a->isSeparator() || a == m_favorites_empty_action)
+      continue;
+    const QString n = a->objectName();
+    if (!n.isEmpty())
+      names.append(n);
+  }
+
+  const QByteArray joined = names.join(QLatin1Char(',')).toUtf8();
+  Core::SetBaseStringSettingValue("UI", MENU_FAVORITE_ACTION_NAMES_KEY, joined.constData());
+  Host::CommitBaseSettingChanges();
+}
+
+void MainWindow::loadMenuFavoriteActionsFromSettings()
+{
+  if (!m_favorites_menu)
+    return;
+
+  const std::string s = Core::GetBaseStringSettingValue("UI", MENU_FAVORITE_ACTION_NAMES_KEY, "");
+  if (s.empty())
+    return;
+
+  const std::vector<std::string_view> parts = StringUtil::SplitString(s, ',');
+  for (const std::string_view part : parts)
+  {
+    if (part.empty())
+      continue;
+
+    const QString name = QString::fromUtf8(part.data(), static_cast<int>(part.size()));
+    if (QAction* const a = findChild<QAction*>(name, Qt::FindChildrenRecursively))
+    {
+      if (!a->menu() && a != m_favorites_empty_action && !m_favorites_menu->actions().contains(a))
+        m_favorites_menu->addAction(a);
+    }
+  }
+
+  updateFavoritesMenuState();
+}
+
+bool MainWindow::eventFilter(QObject* watched, QEvent* event)
+{
+  QMenu* const menu = qobject_cast<QMenu*>(watched);
+  if (!menu)
+    return false;
+
+  QPoint local_pos;
+  if (event->type() == QEvent::MouseButtonPress)
+  {
+    const auto* const me = static_cast<const QMouseEvent*>(event);
+    if (me->button() != Qt::RightButton)
+      return false;
+    local_pos = me->pos();
+  }
+  else if (event->type() == QEvent::ContextMenu)
+  {
+    const auto* const ce = static_cast<const QContextMenuEvent*>(event);
+    local_pos = ce->pos();
+  }
+  else
+  {
+    return false;
+  }
+
+  if (!doesQMenuBelongToMainWindow(menu))
+    return false;
+
+  QAction* const hit = menu->actionAt(local_pos);
+  if (!hit || hit->isSeparator() || hit->menu())
+    return false;
+
+  QMenu popup(this);
+  if (menu == m_favorites_menu)
+  {
+    if (hit == m_favorites_empty_action)
+      return false;
+
+    QAction* const remove = popup.addAction(tr("Remove from Favorites"));
+    connect(remove, &QAction::triggered, this, [this, hit]() { removeMenuActionFromFavorites(hit); });
+  }
+  else
+  {
+    QAction* const add = popup.addAction(tr("Add to Favorites"));
+    connect(add, &QAction::triggered, this, [this, hit]() { addMenuActionToFavorites(hit); });
+  }
+  popup.exec(menu->mapToGlobal(local_pos));
+  return true;
 }
 
 void MainWindow::onGameListSortIndicatorOrderChanged(int column, Qt::SortOrder order)
@@ -2098,7 +2368,8 @@ void MainWindow::updateToolbarArea()
     }
   }
 
-  if (toolBarArea(m_ui.toolBar) == cfg_area)
+  const bool main_ok = (toolBarArea(m_ui.toolBar) == cfg_area);
+  if (main_ok)
     return;
 
   removeToolBar(m_ui.toolBar);
@@ -2230,6 +2501,14 @@ void MainWindow::updateEmulationActions()
   m_ui.menuCheats->setDisabled(starting_or_not_running || achievements_hardcore_mode);
   m_ui.actionCPUDebugger->setDisabled(achievements_hardcore_mode);
   m_ui.actionMemoryEditor->setDisabled(achievements_hardcore_mode);
+  if (m_action_memory_editor_2)
+    m_action_memory_editor_2->setDisabled(achievements_hardcore_mode);
+  if (m_action_ram_watch)
+    m_action_ram_watch->setDisabled(achievements_hardcore_mode);
+  if (m_action_texture_viewer)
+    m_action_texture_viewer->setDisabled(achievements_hardcore_mode);
+  if (m_action_vram_viewer)
+    m_action_vram_viewer->setDisabled(achievements_hardcore_mode);
   m_ui.actionMemoryScanner->setDisabled(achievements_hardcore_mode);
   m_ui.actionFreeCamera->setDisabled(achievements_hardcore_mode);
   m_ui.actionReloadTextureReplacements->setDisabled(starting_or_not_running);
@@ -2563,6 +2842,10 @@ void MainWindow::connectSignals()
   connect(m_ui.actionCheckForUpdates, &QAction::triggered, this, [this]() { checkForUpdates(true, true); });
   connect(m_ui.actionMemoryCardEditor, &QAction::triggered, this, &MainWindow::onToolsMemoryCardEditorTriggered);
   connect(m_ui.actionMemoryEditor, &QAction::triggered, this, &MainWindow::onToolsMemoryEditorTriggered);
+  connect(m_action_memory_editor_2, &QAction::triggered, this, &MainWindow::onToolsMemoryEditor2Triggered);
+  connect(m_action_ram_watch, &QAction::triggered, this, &MainWindow::onToolsRamWatchTriggered);
+  connect(m_action_texture_viewer, &QAction::triggered, this, &MainWindow::onToolsTextureViewerTriggered);
+  connect(m_action_vram_viewer, &QAction::triggered, this, &MainWindow::onToolsVRAMViewerTriggered);
   connect(m_ui.actionMemoryScanner, &QAction::triggered, this, &MainWindow::onToolsMemoryScannerTriggered);
   connect(m_ui.actionISOBrowser, &QAction::triggered, this, &MainWindow::onToolsISOBrowserTriggered);
   connect(m_ui.actionControllerTest, &QAction::triggered, g_core_thread, &CoreThread::startControllerTest);
@@ -2828,18 +3111,66 @@ ControllerSettingsWindow* MainWindow::getControllerSettingsWindow()
   return m_controller_settings_window;
 }
 
-MemoryEditorWindow* MainWindow::getMemoryEditorWindow()
+MemoryEditorWindow* MainWindow::getMemoryEditorWindow(u32 instance_number /* = 1 */)
 {
-  if (!m_memory_editor_window)
+  const u32 instance_index = (instance_number > 1) ? 1u : 0u;
+  MemoryEditorWindow*& window = m_memory_editor_windows[instance_index];
+  if (!window)
   {
-    m_memory_editor_window = new MemoryEditorWindow();
-    connect(m_memory_editor_window, &MemoryEditorWindow::closed, this, [this]() {
-      m_memory_editor_window->deleteLater();
-      m_memory_editor_window = nullptr;
+    window = new MemoryEditorWindow(instance_index + 1);
+    connect(window, &MemoryEditorWindow::closed, this, [this, instance_index]() {
+      if (m_memory_editor_windows[instance_index])
+        m_memory_editor_windows[instance_index]->deleteLater();
+      m_memory_editor_windows[instance_index] = nullptr;
     });
   }
 
-  return m_memory_editor_window;
+  return window;
+}
+
+RamWatchWindow* MainWindow::getRamWatchWindow()
+{
+  if (!m_ram_watch_window)
+  {
+    m_ram_watch_window = new RamWatchWindow();
+    connect(m_ram_watch_window, &RamWatchWindow::closed, this, [this]() {
+      if (m_ram_watch_window)
+        m_ram_watch_window->deleteLater();
+      m_ram_watch_window = nullptr;
+    });
+  }
+
+  return m_ram_watch_window;
+}
+
+TextureViewerWindow* MainWindow::getTextureViewerWindow()
+{
+  if (!m_texture_viewer_window)
+  {
+    m_texture_viewer_window = new TextureViewerWindow();
+    connect(m_texture_viewer_window, &TextureViewerWindow::closed, this, [this]() {
+      if (m_texture_viewer_window)
+        m_texture_viewer_window->deleteLater();
+      m_texture_viewer_window = nullptr;
+    });
+  }
+
+  return m_texture_viewer_window;
+}
+
+VRAMViewerWindow* MainWindow::getVRAMViewerWindow()
+{
+  if (!m_vram_viewer_window)
+  {
+    m_vram_viewer_window = new VRAMViewerWindow();
+    connect(m_vram_viewer_window, &VRAMViewerWindow::closed, this, [this]() {
+      if (m_vram_viewer_window)
+        m_vram_viewer_window->deleteLater();
+      m_vram_viewer_window = nullptr;
+    });
+  }
+
+  return m_vram_viewer_window;
 }
 
 void MainWindow::doControllerSettings(u32 category /* = 0 */)
@@ -3031,6 +3362,12 @@ QIcon MainWindow::getIconForGame(const QString& path)
 void MainWindow::runOnUIThread(const std::function<void()>& func)
 {
   func();
+}
+
+void MainWindow::notifyEmulatedFrameEndForTools()
+{
+  if (m_memory_scanner_window)
+    m_memory_scanner_window->onEmulatedFrameEnd();
 }
 
 void MainWindow::requestShutdown(bool allow_confirm, bool allow_save_to_state, bool save_state, bool check_safety,
@@ -3275,8 +3612,13 @@ void MainWindow::onAchievementsHardcoreModeChanged(bool enabled)
   if (enabled)
   {
     QtUtils::CloseAndDeleteWindow(m_debugger_window);
-    QtUtils::CloseAndDeleteWindow(m_memory_editor_window);
+    for (MemoryEditorWindow*& memory_editor_window : m_memory_editor_windows)
+      QtUtils::CloseAndDeleteWindow(memory_editor_window);
     QtUtils::CloseAndDeleteWindow(m_memory_scanner_window);
+    QtUtils::CloseAndDeleteWindow(m_ram_watch_window);
+    QtUtils::CloseAndDeleteWindow(m_tas_editor_window);
+    QtUtils::CloseAndDeleteWindow(m_texture_viewer_window);
+    QtUtils::CloseAndDeleteWindow(m_vram_viewer_window);
   }
 
   s_locals.achievements_hardcore_mode = enabled;
@@ -3408,7 +3750,23 @@ void MainWindow::onToolsMemoryEditorTriggered()
   if (s_locals.achievements_hardcore_mode)
     return;
 
-  QtUtils::ShowOrRaiseWindow(getMemoryEditorWindow(), this, true);
+  MemoryEditorWindow* const editor = getMemoryEditorWindow(1);
+  const bool restored = QtUtils::RestoreWindowGeometry(editor->getGeometryKey().toStdString(), editor);
+  QtUtils::ShowOrRaiseWindow(editor, this, false);
+  if (!restored)
+    QtUtils::CenterWindowRelativeToParent(editor, this);
+}
+
+void MainWindow::onToolsMemoryEditor2Triggered()
+{
+  if (s_locals.achievements_hardcore_mode)
+    return;
+
+  MemoryEditorWindow* const editor = getMemoryEditorWindow(2);
+  const bool restored = QtUtils::RestoreWindowGeometry(editor->getGeometryKey().toStdString(), editor);
+  QtUtils::ShowOrRaiseWindow(editor, this, false);
+  if (!restored)
+    QtUtils::CenterWindowRelativeToParent(editor, this);
 }
 
 void MainWindow::onToolsMemoryScannerTriggered()
@@ -3426,6 +3784,124 @@ void MainWindow::onToolsMemoryScannerTriggered()
   }
 
   QtUtils::ShowOrRaiseWindow(m_memory_scanner_window, this, true);
+}
+
+void MainWindow::onToolsRamWatchTriggered()
+{
+  if (s_locals.achievements_hardcore_mode)
+    return;
+  QtUtils::ShowOrRaiseWindow(getRamWatchWindow(), this, true);
+}
+
+void MainWindow::onToolsTasEditorTriggered()
+{
+  if (s_locals.achievements_hardcore_mode)
+    return;
+
+  if (!QtHost::IsSystemValid())
+  {
+    QMessageBox::information(this, tr("TAS Editor"), tr("Start a game before opening the TAS editor."));
+    return;
+  }
+
+  TasStartupDialog dlg(this);
+  if (dlg.exec() != QDialog::Accepted)
+    return;
+
+  const TasStartupDialog::Mode start_mode = dlg.mode();
+  const std::string savestate_path = dlg.savestatePath().toStdString();
+  const bool slot_global = dlg.savestateSlotGlobal();
+  const s32 slot_num = static_cast<s32>(dlg.savestateSlot());
+
+  struct TasStartResult
+  {
+    bool ok = true;
+    std::string message;
+  };
+  const auto result = std::make_shared<TasStartResult>();
+
+  Host::RunOnCoreThread(
+    [start_mode, savestate_path, slot_global, slot_num, result]() {
+      TasSession::Stop();
+      TasDeterminism::Enter();
+
+      if (start_mode == TasStartupDialog::Mode::FromPowerOn)
+      {
+        System::ResetSystem();
+      }
+      else
+      {
+        std::string path_to_load = savestate_path;
+        if (start_mode == TasStartupDialog::Mode::FromSaveStateSlot)
+        {
+          path_to_load =
+            slot_global ? System::GetGlobalSaveStatePath(slot_num) :
+                          System::GetGameSaveStatePath(System::GetGameSerial(), slot_num);
+          if (!FileSystem::FileExists(path_to_load.c_str()))
+          {
+            result->ok = false;
+            result->message =
+              std::string("No save state file in ") + (slot_global ? "global" : "per-game") + " slot " +
+              std::to_string(static_cast<int>(slot_num)) + ".";
+            TasSession::Stop();
+            return;
+          }
+        }
+
+        Error err;
+        const std::optional<bool> load_ok =
+          System::LoadState(path_to_load.c_str(), &err, false, true);
+        if (!load_ok.has_value())
+        {
+          result->ok = false;
+          result->message =
+            "Loading this savestate needs confirmation (for example, disable achievements hardcore mode) and retry.";
+          TasSession::Stop();
+          return;
+        }
+
+        if (!load_ok.value())
+        {
+          result->ok = false;
+          result->message = err.GetDescription();
+          TasSession::Stop();
+          return;
+        }
+      }
+
+        TasSession::StartRecording(start_mode != TasStartupDialog::Mode::FromPowerOn);
+        if (System::CanPauseSystem(false))
+          System::PauseSystem(true);
+      },
+      true);
+
+  if (!result->ok)
+  {
+    QMessageBox::warning(this, tr("TAS Editor"), QString::fromStdString(result->message));
+    return;
+  }
+
+  QtUtils::CloseAndDeleteWindow(m_tas_editor_window);
+  m_tas_editor_window = new TasEditorWindow(this);
+  m_tas_editor_window->setAttribute(Qt::WA_DeleteOnClose, true);
+  connect(m_tas_editor_window, &QObject::destroyed, this, [this]() { m_tas_editor_window = nullptr; });
+  QtUtils::ShowOrRaiseWindow(m_tas_editor_window, this, true);
+}
+
+void MainWindow::onToolsTextureViewerTriggered()
+{
+  if (s_locals.achievements_hardcore_mode)
+    return;
+
+  QtUtils::ShowOrRaiseWindow(getTextureViewerWindow(), this, true);
+}
+
+void MainWindow::onToolsVRAMViewerTriggered()
+{
+  if (s_locals.achievements_hardcore_mode)
+    return;
+
+  QtUtils::ShowOrRaiseWindow(getVRAMViewerWindow(), this, true);
 }
 
 void MainWindow::onToolsISOBrowserTriggered()
@@ -3693,6 +4169,7 @@ void MainWindow::onRAIntegrationMenuChanged()
     m_raintegration_menu = new QMenu(QStringLiteral("&RAIntegration"));
     QtUtils::StylePopupMenu(m_raintegration_menu);
     m_ui.menuBar->insertMenu(m_ui.menuDebug->menuAction(), m_raintegration_menu);
+    ensureMenuFavoriteEventFilter(m_raintegration_menu);
   }
 
   m_raintegration_menu->clear();

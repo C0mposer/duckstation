@@ -8,6 +8,8 @@
 
 #include "common/types.h"
 
+#include <QtCore/QPoint>
+#include <QtCore/QPointF>
 #include <QtWidgets/QStackedWidget>
 #include <QtWidgets/QWidget>
 #include <optional>
@@ -33,6 +35,9 @@ public:
 
   const std::optional<WindowInfo>& getWindowInfo(RenderAPI render_api, Error* error);
   void clearWindowInfo();
+
+  /// Maps widget-local logical coordinates to surface pixels (same space as GPU::ConvertScreenCoordinatesToDisplayCoordinates).
+  std::optional<QPointF> mapWidgetPositionToSurface(const QPoint& widget_pos) const;
 
   void updateRelativeMode(bool enabled);
   void updateCursor(bool hidden);

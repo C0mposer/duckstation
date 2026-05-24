@@ -32,6 +32,17 @@ EmulationSettingsWidget::EmulationSettingsWidget(SettingsWindow* dialog, QWidget
                                                "UseSoftwareRendererForMemoryStates", false);
   SettingWidgetBinder::BindWidgetToFloatSetting(sif, m_ui.rewindSaveFrequency, "Main", "RewindFrequency", 10.0f);
   SettingWidgetBinder::BindWidgetToIntSetting(sif, m_ui.rewindSaveSlots, "Main", "RewindSaveSlots", 10);
+  SettingWidgetBinder::BindWidgetToIntSetting(sif, m_ui.tasGreenzoneMaxMB, "Main", "TasGreenzoneMaxMB", 512);
+  SettingWidgetBinder::BindWidgetToIntSetting(sif, m_ui.tasGreenzoneTailInterval, "Main", "TasGreenzoneTailInterval", 4);
+  SettingWidgetBinder::BindWidgetToIntSetting(sif, m_ui.tasGreenzoneMidInterval, "Main", "TasGreenzoneMidInterval", 20);
+  SettingWidgetBinder::BindWidgetToIntSetting(sif, m_ui.tasGreenzoneAncientInterval, "Main", "TasGreenzoneAncientInterval",
+                                              400);
+  SettingWidgetBinder::BindWidgetToIntSetting(sif, m_ui.tasGreenzoneTailWindowFrames, "Main",
+                                              "TasGreenzoneTailWindowFrames", 500);
+  SettingWidgetBinder::BindWidgetToIntSetting(sif, m_ui.tasGreenzoneMidWindowFrames, "Main",
+                                              "TasGreenzoneMidWindowFrames", 4000);
+  SettingWidgetBinder::BindWidgetToIntSetting(sif, m_ui.tasGreenzoneSeekCaptureInterval, "Main",
+                                              "TasGreenzoneSeekCaptureInterval", 120);
   SettingWidgetBinder::BindWidgetToIntSetting(sif, m_ui.runaheadFrames, "Main", "RunaheadFrameCount", 0);
   SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.runaheadForAnalogInput, "Main", "RunaheadForAnalogInput",
                                                false);

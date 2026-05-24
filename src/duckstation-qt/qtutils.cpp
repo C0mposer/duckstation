@@ -12,6 +12,7 @@
 
 #include "common/error.h"
 #include "common/log.h"
+#include "common/string_util.h"
 
 #include <QtCore/QMetaObject>
 #include <QtGui/QDesktopServices>
@@ -36,8 +37,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 #include <map>
 
 #if defined(__APPLE__)
@@ -81,6 +84,11 @@ void QtUtils::ShowOrRaiseWindow(QWidget* window, const QWidget* parent_window, b
 
     if (!restored && parent_window && parent_window->isVisible())
       CenterWindowRelativeToParent(window, parent_window);
+
+    window->raise();
+    window->activateWindow();
+    if (window->focusPolicy() != Qt::NoFocus)
+      window->setFocus(Qt::OtherFocusReason);
   }
   else
   {
@@ -732,4 +740,50 @@ std::optional<u32> QtUtils::KeyEventToCode(const QKeyEvent* ev)
 #endif
 
   return InputManager::ConvertHostNativeKeyCodeToKeyCode(scancode);
+}
+
+bool QtUtils::KeyEventMatchesHotkeyBinding(const QKeyEvent* ev, std::string_view binding)
+{
+  if (!ev || ev->isAutoRepeat())
+    return false;
+
+  // Match only single-key bindings; chord shortcuts (A&B) are not supported here.
+  std::string_view::size_type last = 0;
+  std::vector<std::string_view> parts;
+  while (true)
+  {
+    const std::string_view::size_type next = binding.find('&', last);
+    if (next == std::string_view::npos)
+    {
+      std::string_view part(StringUtil::StripWhitespace(binding.substr(last)));
+      if (!part.empty())
+        parts.push_back(part);
+      break;
+    }
+
+    std::string_view part(StringUtil::StripWhitespace(binding.substr(last, next - last)));
+    if (!part.empty())
+      parts.push_back(part);
+    last = next + 1;
+  }
+
+  if (parts.size() != 1)
+    return false;
+
+  const std::optional<InputBindingKey> key = InputManager::ParseInputBindingKey(parts[0]);
+  if (!key.has_value() || key->source_type != InputSourceType::Keyboard)
+    return false;
+
+  const std::optional<u32> ev_code = KeyEventToCode(ev);
+  if (!ev_code.has_value())
+    return false;
+
+  const InputBindingKey want = InputManager::MakeHostKeyboardKey(*ev_code);
+  return key->MaskDirection().bits == want.MaskDirection().bits;
+}
+
+bool QtUtils::KeyEventMatchesTogglePauseHotkey(const QKeyEvent* ev)
+{
+  const std::string binding = Core::GetBaseStringSettingValue("Hotkeys", "TogglePause", "Keyboard/Space");
+  return KeyEventMatchesHotkeyBinding(ev, binding);
 }

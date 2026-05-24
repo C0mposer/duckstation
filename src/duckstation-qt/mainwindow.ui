@@ -1177,13 +1177,13 @@
     <iconset theme="mag-line"/>
    </property>
    <property name="text">
-    <string>Memory &amp;Scanner</string>
+    <string>RAM &amp;Search</string>
    </property>
    <property name="iconText">
-    <string>Scanner</string>
+    <string>RAM Search</string>
    </property>
    <property name="toolTip">
-    <string>Opens the memory scanner window.</string>
+    <string>Opens the RAM search window.</string>
    </property>
   </action>
   <action name="actionShowGameIcons">

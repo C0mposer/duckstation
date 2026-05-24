@@ -6,6 +6,7 @@
 #include "gpu_backend.h"
 #include "gpu_dump.h"
 #include "gpu_helpers.h"
+#include "gpu_texture_debugger.h"
 #include "video_thread_commands.h"
 #include "interrupt_controller.h"
 #include "system.h"
@@ -607,6 +608,9 @@ bool GPU::HandleRenderPolygonCommand()
       }
     }
 
+    if (rc.texture_enable)
+      GPUTextureDebugger::LogScreenPickTexturedPolygonPrecise(cmd, cmd->num_vertices);
+
     GPUBackend::PushCommand(cmd);
   }
   else
@@ -698,6 +702,9 @@ bool GPU::HandleRenderPolygonCommand()
       }
     }
 
+    if (rc.texture_enable)
+      GPUTextureDebugger::LogScreenPickTexturedPolygon(cmd, cmd->num_vertices);
+
     GPUBackend::PushCommand(cmd);
   }
 
@@ -778,6 +785,9 @@ bool GPU::HandleRenderRectangleCommand()
 
   const GSVector4i rect = GSVector4i(cmd->x, cmd->y, cmd->x + cmd->width, cmd->y + cmd->height);
   AddDrawRectangleTicks(rect, rc.texture_enable, rc.transparency_enable);
+
+  if (rc.texture_enable)
+    GPUTextureDebugger::LogScreenPickTexturedRectangle(cmd);
 
   GPUBackend::PushCommand(cmd);
   EndCommand();

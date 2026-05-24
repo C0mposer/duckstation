@@ -9,6 +9,7 @@
 #include "gpu.h"
 #include "gpu_helpers.h"
 #include "gpu_hw_shadergen.h"
+#include "gpu_texture_debugger.h"
 #include "gpu_sw_rasterizer.h"
 #include "gte_types.h"
 #include "host.h"
@@ -866,6 +867,8 @@ void GPU_HW::AddWrittenRectangle(const GSVector4i rect)
 
   if (m_use_texture_cache)
     GPUTextureCache::AddWrittenRectangle(rect);
+
+  GPUTextureDebugger::TrackVRAMWriteRect(rect);
 }
 
 void GPU_HW::AddDrawnRectangle(const GSVector4i rect)
@@ -881,6 +884,8 @@ void GPU_HW::AddDrawnRectangle(const GSVector4i rect)
 
   if (m_use_texture_cache)
     GPUTextureCache::AddDrawnRectangle(m_current_draw_rect, m_clamped_drawing_area);
+
+  GPUTextureDebugger::TrackVRAMWriteRect(rect);
 }
 
 void GPU_HW::AddUnclampedDrawnRectangle(const GSVector4i rect)
@@ -889,6 +894,8 @@ void GPU_HW::AddUnclampedDrawnRectangle(const GSVector4i rect)
   SetTexPageChangedOnOverlap(m_vram_dirty_draw_rect);
   if (m_use_texture_cache)
     GPUTextureCache::AddDrawnRectangle(rect, rect);
+
+  GPUTextureDebugger::TrackVRAMWriteRect(rect);
 }
 
 void GPU_HW::SetTexPageChangedOnOverlap(const GSVector4i update_rect)
@@ -3192,7 +3199,9 @@ bool GPU_HW::BlitVRAMReplacementTexture(GPUTexture* tex, u32 dst_x, u32 dst_y, u
 
 ALWAYS_INLINE_RELEASE void GPU_HW::CheckForTexPageOverlap(const GPUBackendDrawCommand* cmd, GSVector4i uv_rect)
 {
-  DebugAssert((m_texpage_dirty != 0 || m_texture_dumping) && m_batch.texture_mode != BatchTextureMode::Disabled);
+  const bool capture_active = GPUTextureDebugger::IsCaptureActive();
+  DebugAssert((m_texpage_dirty != 0 || m_texture_dumping || capture_active) &&
+              m_batch.texture_mode != BatchTextureMode::Disabled);
 
   if (m_texture_window_active)
   {
@@ -3201,6 +3210,21 @@ ALWAYS_INLINE_RELEASE void GPU_HW::CheckForTexPageOverlap(const GPUBackendDrawCo
 
     // Min could be greater than max after applying window, correct for it.
     uv_rect = uv_rect.min_s32(uv_rect.zwzw()).max_s32(uv_rect.xyxy());
+  }
+
+  if (capture_active)
+  {
+    const GSVector4i debugger_uv_rect =
+      uv_rect.add32(GSVector4i::cxpr(0, 0, 1, 1)).rintersect(GSVector4i::cxpr(0, 0, 256, 256));
+    if (!debugger_uv_rect.rempty())
+    {
+      const GPUTextureMode debug_texture_mode =
+        (m_draw_mode.mode_reg.texture_mode == GPUTextureMode::Reserved_Direct16Bit) ? GPUTextureMode::Direct16Bit :
+                                                                                       m_draw_mode.mode_reg.texture_mode;
+      GPUTextureDebugger::TrackTextureUsage(m_draw_mode.mode_reg, m_draw_mode.palette_reg, debug_texture_mode,
+                                            debugger_uv_rect,
+                                            m_batch.transparency_mode != GPUTransparencyMode::Disabled);
+    }
   }
 
   const GPUTextureMode tmode = m_draw_mode.mode_reg.texture_mode;
@@ -3282,7 +3306,7 @@ ALWAYS_INLINE_RELEASE void GPU_HW::CheckForTexPageOverlap(const GPUBackendDrawCo
 
 bool GPU_HW::ShouldCheckForTexPageOverlap() const
 {
-  return (m_texpage_dirty != 0);
+  return (m_texpage_dirty != 0 || m_texture_dumping || GPUTextureDebugger::IsCaptureActive());
 }
 
 ALWAYS_INLINE bool GPU_HW::IsFlushed() const
@@ -3480,23 +3504,25 @@ void GPU_HW::DownloadVRAMFromGPU(u32 x, u32 y, u32 width, u32 height)
   g_gpu_device->SetViewportAndScissor(0, 0, encoded_width, encoded_height);
   g_gpu_device->DrawWithPushConstants(3, 0, uniforms, sizeof(uniforms));
 
-  // Stage the readback and copy it into our shadow buffer.
-  if (m_vram_readback_download_texture->IsImported())
+  // Stage the readback and copy it into our shadow buffer (g_vram). Always finish with ReadTexels so host-cache
+  // invalidation runs on imported Vulkan buffers; the imported fast path previously skipped that entirely.
+  const bool imported = m_vram_readback_download_texture->IsImported();
+  if (imported)
   {
-    // Fast path, read directly.
     m_vram_readback_download_texture->CopyFromTexture(encoded_left, encoded_top, m_vram_readback_texture.get(), 0, 0,
                                                       encoded_width, encoded_height, 0, 0, false);
-    m_vram_readback_download_texture->Flush();
   }
   else
   {
-    // Copy to staging buffer, then to VRAM.
     m_vram_readback_download_texture->CopyFromTexture(0, 0, m_vram_readback_texture.get(), 0, 0, encoded_width,
                                                       encoded_height, 0, 0, true);
-    m_vram_readback_download_texture->ReadTexels(0, 0, encoded_width, encoded_height,
-                                                 &g_vram[copy_rect.top * VRAM_WIDTH + copy_rect.left],
-                                                 VRAM_WIDTH * sizeof(u16));
   }
+
+  m_vram_readback_download_texture->Flush();
+  m_vram_readback_download_texture->ReadTexels(imported ? encoded_left : 0, imported ? encoded_top : 0, encoded_width,
+                                               encoded_height,
+                                               &g_vram[copy_rect.top * VRAM_WIDTH + copy_rect.left],
+                                               VRAM_WIDTH * sizeof(u16));
 
   RestoreDeviceContext();
 }
@@ -3803,7 +3829,7 @@ void GPU_HW::PrepareDraw(const GPUBackendDrawCommand* cmd)
         }
       }
 
-      m_compute_uv_range = (m_clamp_uvs || m_texture_dumping);
+      m_compute_uv_range = (m_clamp_uvs || m_texture_dumping || GPUTextureDebugger::IsCaptureActive());
 
       const GPUTextureMode gpu_texture_mode =
         (m_draw_mode.mode_reg.texture_mode == GPUTextureMode::Reserved_Direct16Bit) ? GPUTextureMode::Direct16Bit :
@@ -3845,6 +3871,10 @@ void GPU_HW::PrepareDraw(const GPUBackendDrawCommand* cmd)
         {
           m_compute_uv_range = true;
           m_current_uv_rect = INVALID_RECT;
+        }
+        else if (GPUTextureDebugger::IsCaptureActive())
+        {
+          m_compute_uv_range = true;
         }
       }
     }

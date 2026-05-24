@@ -10,6 +10,7 @@
 #include "game_database.h"
 #include "host.h"
 #include "system.h"
+#include "tas_determinism.h"
 
 #include "util/imgui_manager.h"
 #include "util/translation.h"
@@ -1170,6 +1171,9 @@ void Cheats::UpdateActiveCodes(bool reload_enabled_list, bool verbose, bool verb
 
 void Cheats::ApplyFrameEndCodes()
 {
+  if (TasDeterminism::IsActive())
+    return;
+
   for (const CheatCode* code : s_locals.frame_end_codes)
     code->Apply();
 }

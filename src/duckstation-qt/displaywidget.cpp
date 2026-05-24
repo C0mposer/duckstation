@@ -112,6 +112,14 @@ void DisplayWidget::clearWindowInfo()
   m_window_info.reset();
 }
 
+std::optional<QPointF> DisplayWidget::mapWidgetPositionToSurface(const QPoint& widget_pos) const
+{
+  const float surface_scale =
+    m_window_info.has_value() ? m_window_info->surface_scale : static_cast<float>(devicePixelRatio());
+  return QPointF(static_cast<float>(widget_pos.x()) * surface_scale,
+                 static_cast<float>(widget_pos.y()) * surface_scale);
+}
+
 void DisplayWidget::setIgnoreDoubleClick(bool enabled)
 {
   m_ignore_double_click = enabled;

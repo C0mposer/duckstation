@@ -5,6 +5,7 @@
 
 #include "types.h"
 
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -75,6 +76,8 @@ public:
   void UpdateResultsValues();
 
   void SetResultValue(u32 index, u32 value);
+  /// Drop a result row (e.g. user-removed). Same effect as if it failed the next filter pass.
+  void RemoveResult(u32 index);
 
 private:
   void SearchBytes();
@@ -94,28 +97,82 @@ class MemoryWatchList
 {
 public:
   MemoryWatchList();
+  MemoryWatchList(const MemoryWatchList&) = delete;
+  MemoryWatchList& operator=(const MemoryWatchList&) = delete;
+  MemoryWatchList(MemoryWatchList&&) = delete;
+  MemoryWatchList& operator=(MemoryWatchList&&) = delete;
   ~MemoryWatchList();
+
+  enum class DisplayType : u8
+  {
+    Hex,
+    Signed,
+    Unsigned,
+    Binary,
+    Float,
+    Fixed12_4,
+    Fixed20_12,
+    Fixed16_16
+  };
+
+  enum class PreviousValueMode : u8
+  {
+    LastFrame,
+    LastChange,
+    Original
+  };
 
   struct Entry
   {
     std::string description;
-    u32 address;
-    u32 value;
-    MemoryAccessSize size;
-    bool is_signed;
-    bool freeze;
-    bool changed;
+    u32 address = 0;
+    u32 value = 0;
+    u32 previous_value = 0;
+    u32 original_value = 0;
+    MemoryAccessSize size = MemoryAccessSize::Byte;
+    bool is_signed = false;
+    DisplayType display_type = DisplayType::Hex;
+    bool freeze = false;
+    bool changed = false;
+    bool big_endian = false;
+    u32 change_count = 0;
   };
 
   using EntryVector = std::vector<Entry>;
 
-  const Entry* GetEntryByAddress(u32 address) const;
-  const EntryVector& GetEntries() const { return m_entries; }
-  const Entry& GetEntry(u32 index) const { return m_entries[index]; }
-  u32 GetEntryCount() const { return static_cast<u32>(m_entries.size()); }
-  bool HasEntriesChanged() const { return m_entries_changed; }
+  std::optional<Entry> GetEntryByAddress(u32 address) const;
+  EntryVector GetEntries() const;
+  Entry GetEntry(u32 index) const;
+  u32 GetEntryCount() const;
+  bool HasEntriesChanged() const;
 
-  bool AddEntry(std::string description, u32 address, MemoryAccessSize size, bool is_signed, bool freeze);
+  /// Registers this list so frozen addresses are re-applied every emulated frame (core thread).
+  void RegisterForFrameEndFreezeWrites();
+  void UnregisterForFrameEndFreezeWrites();
+
+  static void ApplyFrameEndFreezeWritesForAllLists();
+
+  /// True if any registered freeze list has an active frozen entry overlapping this byte range (by physical RAM
+  /// offset after virtual-to-physical masking). Used so RAM Search / RAM Watch / hex editor can show a unified
+  /// freeze highlight across tools.
+  static bool IsAnyRegisteredFrozenMemoryTouchingAddressRange(u32 address, MemoryAccessSize size);
+
+  struct FrozenPhysicalRange
+  {
+    PhysicalMemoryAddress start = 0;
+    u32 byte_length = 0;
+  };
+
+  /// Appends one range per frozen entry in registered lists (may overlap).
+  static void CollectRegisteredFrozenPhysicalRanges(std::vector<FrozenPhysicalRange>* out);
+
+  static bool HasAnyRegisteredFrozenEntry();
+  static void UpdateRegisteredFrozenMemoryAfterPoke(u32 address, u32 byte_length);
+
+  bool AddEntry(std::string description, u32 address, MemoryAccessSize size, bool is_signed, bool freeze,
+                DisplayType display_type = DisplayType::Hex, bool allow_duplicate_address = false,
+                bool no_memory_update = false, bool big_endian = false);
+  bool AddEntry(Entry entry, bool allow_duplicate_address = false, bool no_memory_update = true);
   bool GetEntryFreeze(u32 index) const;
 
   void RemoveEntry(u32 index);
@@ -126,7 +183,12 @@ public:
   void SetEntryFreeze(u32 index, bool freeze);
   void SetEntryValue(u32 index, u32 value);
 
-  void UpdateValues();
+  void UpdateValues(PreviousValueMode previous_value_mode = PreviousValueMode::LastFrame);
+  /// Reads the live value at the entry's address (honors big-endian display), without updating the list.
+  bool ReadCurrentMemoryValue(u32 index, u32* out_value) const;
+  void ResetPreviousValues(PreviousValueMode previous_value_mode);
+  void ClearChangeCounts();
+  void SetEntries(EntryVector entries, bool entries_changed = true);
 
   void ClearEntries();
 
@@ -134,9 +196,13 @@ public:
   bool SaveToFile(const char* path, Error* error);
 
 private:
+  void ApplyFrameEndFreezeWrites();
+  void UpdateFrozenEntriesFromMemoryForPhysicalRange(PhysicalMemoryAddress base, u64 range_end);
   static void SetEntryValue(Entry* entry, u32 value);
   static void UpdateEntryValue(Entry* entry);
 
+  mutable std::recursive_mutex m_mutex;
   EntryVector m_entries;
   bool m_entries_changed = false;
+  bool m_frame_end_registered = false;
 };

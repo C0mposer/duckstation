@@ -17,6 +17,7 @@
 #include <functional>
 #include <initializer_list>
 #include <optional>
+#include <string_view>
 
 class Error;
 
@@ -90,6 +91,12 @@ void SetColumnWidthsForTreeView(QTreeView* view, const std::initializer_list<int
 
 /// Returns a key id for a key event, including any modifiers that we need (e.g. Keypad).
 std::optional<u32> KeyEventToCode(const QKeyEvent* ev);
+
+/// Compares a key event to a single-key hotkey binding (e.g. \`Keyboard/Space\`). Chords (\`A&B\`) are not matched.
+bool KeyEventMatchesHotkeyBinding(const QKeyEvent* ev, std::string_view binding);
+
+/// Same as \`KeyEventMatchesHotkeyBinding\` using the current \`Hotkeys\`/\`TogglePause\` setting value.
+bool KeyEventMatchesTogglePauseHotkey(const QKeyEvent* ev);
 
 /// Opens a URL with the default handler.
 void OpenURL(QWidget* parent, const QUrl& qurl);

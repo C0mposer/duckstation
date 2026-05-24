@@ -73,6 +73,9 @@ void RunOnCoreThread(std::function<void()> function, bool block = false);
 /// Safely executes a function on the main/UI thread.
 void RunOnUIThread(std::function<void()> function, bool block = false);
 
+/// Called from the core thread once per emulated frame (after cheats and freeze writes). Hosts may queue UI work.
+void OnEmulatedFrameEnd();
+
 /// Asynchronous work tasks, complete on worker thread.
 void QueueAsyncTask(std::function<void()> function);
 void WaitForAllAsyncTasks();

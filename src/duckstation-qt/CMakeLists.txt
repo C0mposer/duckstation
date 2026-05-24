@@ -66,6 +66,8 @@ set(SRCS
   debuggerwindow.ui
   displaywidget.cpp
   displaywidget.h
+  duckstation_mcpserver.cpp
+  duckstation_mcpserver.h
   editgameserialdialog.ui
   emptygamelistwidget.ui
   emulationsettingswidget.cpp
@@ -145,6 +147,12 @@ set(SRCS
   qtutils.h
   qtwindowinfo.cpp
   qtwindowinfo.h
+  ramwatchwindow.cpp
+  ramwatchwindow.h
+  tasstartupdialog.cpp
+  tasstartupdialog.h
+  taseditorwindow.cpp
+  taseditorwindow.h
   resource.h
   selectdiscdialog.cpp
   selectdiscdialog.h
@@ -157,8 +165,12 @@ set(SRCS
   setupwizarddialog.h
   setupwizarddialog.ui
   texturereplacementsettingsdialog.ui
+  textureviewerwindow.cpp
+  textureviewerwindow.h
   togglebutton.cpp
   togglebutton.h
+  vramviewerwindow.cpp
+  vramviewerwindow.h
 )
 
 set(TS_FILES
@@ -185,7 +197,7 @@ set(TS_FILES
 add_executable(duckstation-qt ${SRCS} ${QM_FILES})
 target_precompile_headers(duckstation-qt PRIVATE "pch.h")
 target_include_directories(duckstation-qt PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/..")
-target_link_libraries(duckstation-qt PRIVATE core common imgui minizip scmversion Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Widgets)
+target_link_libraries(duckstation-qt PRIVATE core common imgui minizip scmversion Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Widgets Qt6::Network)
 
 if(LINUX)
   target_link_libraries(duckstation-qt PRIVATE Qt6::DBus)

@@ -128,6 +128,10 @@ void Shutdown();
 void Reset();
 bool DoState(StateWrapper& sw);
 
+/// Applies g_settings.cpu_enable_8mb_ram to g_ram_size / fastmem without a full system restart.
+/// Returns true if RAM size or fastmem mapping changed (caller may want to interrupt the CPU).
+bool ApplyRAMSizeFromSettings();
+
 using MemoryReadHandler = u32 (*)(VirtualMemoryAddress address);
 using MemoryWriteHandler = void (*)(VirtualMemoryAddress, u32);
 
@@ -217,6 +221,7 @@ enum class MemoryRegion
 
 std::optional<MemoryRegion> GetMemoryRegionForAddress(PhysicalMemoryAddress address);
 PhysicalMemoryAddress GetMemoryRegionStart(MemoryRegion region);
+/// End physical offset (exclusive). Main RAM follows g_ram_size (2MB or 8MB); RAM mirrors stay 2MB slices.
 PhysicalMemoryAddress GetMemoryRegionEnd(MemoryRegion region);
 bool IsMemoryRegionWritable(MemoryRegion region);
 u8* GetMemoryRegionPointer(MemoryRegion region);

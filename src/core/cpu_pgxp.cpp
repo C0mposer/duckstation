@@ -19,6 +19,7 @@
 #include "common/assert.h"
 #include "common/log.h"
 
+#include <algorithm>
 #include <climits>
 #include <cmath>
 
@@ -124,6 +125,7 @@ static constexpr const PGXPValue INVALID_VALUE = {};
 
 static PGXPValue* s_mem = nullptr;
 static PGXPValue* s_vertex_cache = nullptr;
+static size_t s_pgxp_ram_value_capacity = 0;
 
 #ifdef LOG_VALUES
 static std::FILE* s_log;
@@ -133,6 +135,33 @@ static std::FILE* s_log;
 size_t CPU::PGXP::GetMemoryValueCount()
 {
   return (PGXP_SCRATCH_VALUE_COUNT + (Bus::g_ram_size / 4u));
+}
+
+void CPU::PGXP::ResizeRAMValueTrackingIfNeeded()
+{
+  if (!g_settings.gpu_pgxp_enable)
+    return;
+
+  const size_t count = GetMemoryValueCount();
+  if (s_mem && count <= s_pgxp_ram_value_capacity)
+    return;
+
+  PGXPValue* new_mem = static_cast<PGXPValue*>(std::calloc(count, sizeof(PGXPValue)));
+  if (!new_mem)
+  {
+    ERROR_LOG("Failed to resize PGXP RAM tracking buffer.");
+    return;
+  }
+
+  if (s_mem)
+  {
+    const size_t copy_count = std::min(count, s_pgxp_ram_value_capacity);
+    std::memcpy(new_mem, s_mem, sizeof(PGXPValue) * copy_count);
+    std::free(s_mem);
+  }
+
+  s_mem = new_mem;
+  s_pgxp_ram_value_capacity = count;
 }
 
 void CPU::PGXP::Initialize()
@@ -147,12 +176,7 @@ void CPU::PGXP::Initialize()
   std::memset(g_state.pgxp_cop0, 0, sizeof(g_state.pgxp_cop0));
   std::memset(g_state.pgxp_gte, 0, sizeof(g_state.pgxp_gte));
 
-  if (!s_mem)
-  {
-    s_mem = static_cast<PGXPValue*>(std::calloc(GetMemoryValueCount(), sizeof(PGXPValue)));
-    if (!s_mem)
-      Panic("Failed to allocate PGXP memory");
-  }
+  ResizeRAMValueTrackingIfNeeded();
 
   if (g_settings.gpu_pgxp_vertex_cache && !s_vertex_cache)
   {
@@ -193,6 +217,7 @@ void CPU::PGXP::Shutdown()
     std::free(s_mem);
     s_mem = nullptr;
   }
+  s_pgxp_ram_value_capacity = 0;
 
   std::memset(g_state.pgxp_gte, 0, sizeof(g_state.pgxp_gte));
   std::memset(g_state.pgxp_gpr, 0, sizeof(g_state.pgxp_gpr));

@@ -370,6 +370,10 @@ void Host::RunOnUIThread(std::function<void()> function, bool block /* = false *
   RunOnCoreThread(std::move(function), block);
 }
 
+void Host::OnEmulatedFrameEnd()
+{
+}
+
 void Host::QueueAsyncTask(std::function<void()> function)
 {
   RegTestHost::s_async_task_queue.SubmitTask(std::move(function));

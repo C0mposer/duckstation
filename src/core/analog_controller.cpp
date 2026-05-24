@@ -298,6 +298,15 @@ std::optional<u32> AnalogController::GetAnalogInputBytes() const
          m_axis_state[static_cast<size_t>(Axis::RightY)] << 8 | m_axis_state[static_cast<size_t>(Axis::RightX)];
 }
 
+void AnalogController::ApplyTasAxes(u8 left_x, u8 left_y, u8 right_x, u8 right_y)
+{
+  m_axis_state[static_cast<u8>(Axis::LeftX)] = left_x;
+  m_axis_state[static_cast<u8>(Axis::LeftY)] = left_y;
+  m_axis_state[static_cast<u8>(Axis::RightX)] = right_x;
+  m_axis_state[static_cast<u8>(Axis::RightY)] = right_y;
+  m_half_axis_state.fill(0);
+}
+
 void AnalogController::ResetTransferState()
 {
   if (m_analog_toggle_queued)

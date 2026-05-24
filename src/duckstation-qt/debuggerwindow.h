@@ -12,12 +12,16 @@
 #include <QtWidgets/QMainWindow>
 #include <optional>
 
+#include "core/memory_scanner.h"
+
 namespace Bus {
 enum class MemoryRegion;
 }
 
 class DebuggerRegistersModel;
 class DebuggerStackModel;
+class QComboBox;
+class QLabel;
 
 class DebuggerWindow : public QMainWindow
 {
@@ -25,20 +29,59 @@ class DebuggerWindow : public QMainWindow
 
 public:
   explicit DebuggerWindow(QWidget* parent = nullptr);
-  ~DebuggerWindow();
+  ~DebuggerWindow() override;
 
   void reportMessage(const QString& message);
   void updateBreakpointHitCounts(const CPU::BreakpointList& bps);
+
+  void refreshBreakpointList();
+  void refreshBreakpointList(const CPU::BreakpointList& bps);
 
 Q_SIGNALS:
   void closed();
 
 protected:
   void closeEvent(QCloseEvent* event) override;
+  bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
   void setupAdditionalUi();
   void connectSignals();
+  void setupMemoryDockShortcutsAndMenus();
+
+  void invalidateRamPagesForRange(VirtualMemoryAddress address, size_t byte_count);
+
+  void onMemoryGroupWidthChanged(int index);
+  void onMemoryViewContextMenuRequested(const QPoint& point);
+  void onMemoryViewCopySelection();
+  void onMemoryViewExportSelection();
+  void onMemoryViewFollowPointer();
+  void onMemoryViewInsertNOP();
+  void onMemoryViewInsertReturn();
+  void onMemoryViewPoke();
+  void onMemoryViewAddBreakpoint();
+  void onMemoryViewAddToWatchAtCursor();
+  void onMemoryViewAddSelectionToWatch();
+  void onMemoryViewToggleFreezeAtCursor();
+  void onMemoryViewToggleFreezeSelection();
+  void onMemoryViewClearAllFreezes();
+  void onMemoryViewGoToAddressShortcut();
+  void onSelectionRangeChanged(size_t start, size_t end);
+  void updateMemoryFreezeHighlights();
+  void updateMemoryStatusLabel();
+
+  bool getDebuggerMemorySelectedRange(VirtualMemoryAddress* start_address, u32* length) const;
+  void debuggerMemoryFreezeRange(VirtualMemoryAddress address, u32 length, bool freeze);
+  bool debuggerMemoryIsRangeFrozen(VirtualMemoryAddress address, u32 length) const;
+
+  void insertNOPAtSelectedCodeAddress();
+  void insertReturnAtSelectedCodeAddress();
+
+  void onRegisterViewContextMenuRequested(const QPoint& pos);
+  void onRegisterViewPokeOrEditShortcut();
+  void openRegisterEditorForRow(u32 row_index);
+
+  void onBreakpointListContextMenuRequested(const QPoint& pos);
   void createModels();
   void setUIEnabled(bool enabled, bool allow_pause);
   void saveCurrentState();
@@ -49,8 +92,6 @@ private:
   void scrollToPC(bool center);
   void scrollToCodeAddress(VirtualMemoryAddress address, bool center);
   bool scrollToMemoryAddress(VirtualMemoryAddress address);
-  void refreshBreakpointList();
-  void refreshBreakpointList(const CPU::BreakpointList& bps);
   void addBreakpoint(CPU::BreakpointType type, u32 address);
   void removeBreakpoint(CPU::BreakpointType type, u32 address);
 
@@ -71,7 +112,6 @@ private:
   void onAddBreakpointTriggered();
   void onToggleBreakpointTriggered();
   void onClearBreakpointsTriggered();
-  void onBreakpointListContextMenuRequested();
   void onBreakpointListItemChanged(QTreeWidgetItem* item, int column);
   void onStepIntoActionTriggered();
   void onStepOverActionTriggered();
@@ -93,4 +133,8 @@ private:
   Bus::MemoryRegion m_active_memory_region;
 
   PhysicalMemoryAddress m_next_memory_search_address = 0;
+
+  MemoryWatchList m_memory_freeze_watches;
+  QComboBox* m_memory_group_width_combo = nullptr;
+  QLabel* m_memory_status_label = nullptr;
 };

@@ -19,6 +19,7 @@
 #include "game_list.h"
 #include "gpu.h"
 #include "gpu_backend.h"
+#include "gpu_texture_debugger.h"
 #include "gpu_dump.h"
 #include "gpu_hw_texture_cache.h"
 #include "gte.h"
@@ -27,6 +28,7 @@
 #include "interrupt_controller.h"
 #include "mdec.h"
 #include "memory_card.h"
+#include "memory_scanner.h"
 #include "multitap.h"
 #include "pad.h"
 #include "pcdrv.h"
@@ -38,6 +40,7 @@
 #include "sound_effect_manager.h"
 #include "spu.h"
 #include "system_private.h"
+#include "tas_session.h"
 #include "timers.h"
 #include "video_presenter.h"
 #include "video_thread.h"
@@ -2149,6 +2152,8 @@ void System::DestroySystem()
 
   FreeMemoryStateStorage(true, true, false);
 
+  TasSession::OnSystemDestroying();
+
   // unless fsui is running, we don't need sound effects anymore
   if (!VideoThread::IsFullscreenUIRequested())
     SoundEffectManager::Shutdown();
@@ -2264,6 +2269,8 @@ void System::Execute()
 
 void System::FrameDone()
 {
+  GPUTextureDebugger::OnEmulatedFrameBoundaryForScreenPick();
+
   // Generate any pending samples from the SPU before sleeping, this way we reduce the chances of underruns.
   // TODO: when running ahead, we can skip this (and the flush above)
   if (!IsReplayingGPUDump()) [[likely]]
@@ -2273,6 +2280,12 @@ void System::FrameDone()
     SPU::GeneratePendingSamples();
 
     Cheats::ApplyFrameEndCodes();
+
+    // RAM watch / memory editor freezes must run on the core thread once per emulated frame. UI timers only call
+    // UpdateValues() periodically, which made freezes feel choppy compared to other emulators.
+    MemoryWatchList::ApplyFrameEndFreezeWritesForAllLists();
+
+    Host::OnEmulatedFrameEnd();
 
     if (Achievements::IsActive())
       Achievements::FrameUpdate();
@@ -2315,7 +2328,13 @@ void System::FrameDone()
 
     if (DoRunahead())
     {
-      // running ahead, get it done as soon as possible
+      // Runahead short-circuits the rest of FrameDone; TAS input must still run or movies go silent.
+      if (TasSession::IsActive())
+      {
+        Host::PumpMessagesOnCoreThread();
+        InputManager::PollSources();
+        TasSession::OnEndOfFrameInputPhase();
+      }
       return;
     }
 
@@ -2373,11 +2392,12 @@ void System::FrameDone()
 
   s_state.frame_start_time = current_time;
 
-  // Input poll already done above
-  if (s_state.runahead_frames == 0)
+  // Input poll + TAS: run whenever runahead is off, or whenever TAS is active (runahead can skip the block above).
+  if (s_state.runahead_frames == 0 || TasSession::IsActive())
   {
     Host::PumpMessagesOnCoreThread();
     InputManager::PollSources();
+    TasSession::OnEndOfFrameInputPhase();
   }
 
   // Frame step can still trigger exit
@@ -2845,6 +2865,9 @@ void System::LoadMemoryState(MemorySaveState& mss, bool update_display)
   StateWrapper sw(mss.state_data.cspan(0, mss.state_size), StateWrapper::Mode::Read, SAVE_STATE_VERSION);
   DoMemoryState(sw, mss, update_display);
   DebugAssert(!sw.HasError());
+
+  if (TasSession::IsActive())
+    TasSession::OnMemoryStateLoaded();
 
 #ifdef PROFILE_MEMORY_SAVE_STATES
   DEV_LOG("Loaded frame {} from memory state slot {} took {:.4f} ms", s_state.frame_number,
@@ -4655,7 +4678,12 @@ void System::CheckForSettingsChanges(const Settings& old_settings)
 {
   if (IsValid())
   {
+    const bool ram_size_changed = Bus::ApplyRAMSizeFromSettings();
     ClearMemorySaveStates(false, false);
+    if (ram_size_changed && !s_state.memory_save_states.empty())
+      ClearMemorySaveStates(true, false);
+    if (ram_size_changed)
+      InterruptExecution();
 
     if (g_settings.cpu_overclock_active != old_settings.cpu_overclock_active ||
         (g_settings.cpu_overclock_active &&

@@ -2436,7 +2436,7 @@ ALWAYS_INLINE_RELEASE bool CPU::CheckBreakpointList(BreakpointType type, Virtual
     if (bp.callback)
     {
       // if callback returns false, the bp is no longer recorded
-      if (!bp.callback(BreakpointType::Execute, pc, address))
+      if (!bp.callback(type, pc, address))
       {
         bplist.erase(bplist.begin() + i);
         count--;

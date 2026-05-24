@@ -1,0 +1,43 @@
+{
+  "mcpServers": {
+    "ghidra": {
+      "command": "python.exe",
+      "args": [
+        "C:\\Users\\torbo\\Downloads\\bridge_mcp_ghidra_new.py"
+      ]
+    },
+    "bizhawk7": {
+      "command": "python.exe",
+      "args": [
+        "-u",
+        "C:/Users/torbo/OneDrive/Documents/My-Documents/Coding/C# Coding/Bizhawk/BizHawk/bizhawk_mcp_server.py",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "45855",
+        "--log-file",
+        "C:/Users/torbo/OneDrive/Documents/My-Documents/Coding/C# Coding/Bizhawk/BizHawk/bizhawk_mcp.log"
+      ]
+    },
+    "pcsx-redux": {
+      "command": "python.exe",
+      "args": [
+        "c:/Users/torbo/OneDrive/Documents/My-Documents/Coding/C++/pcsx-redux/pcsx-redux/tools/mcp-client/pcsx_cursor_stdio_bridge.py",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8765"
+      ]
+    },
+    "duckstation": {
+      "command": "python.exe",
+      "args": [
+        "c:/Users/torbo/OneDrive/Documents/My-Documents/Coding/C++/duckstation 4-2026/duckstation/tools/mcp-client/duckstation_cursor_stdio_bridge.py",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "9235"
+      ]
+    }
+  }
+}

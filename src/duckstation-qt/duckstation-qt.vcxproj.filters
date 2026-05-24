@@ -12,7 +12,12 @@
     <ClCompile Include="hotkeysettingswidget.cpp" />
     <ClCompile Include="audiosettingswidget.cpp" />
     <ClCompile Include="displaywidget.cpp" />
+    <ClCompile Include="duckstation_mcpserver.cpp" />
     <ClCompile Include="qtprogresscallback.cpp" />
+    <ClCompile Include="ramwatchwindow.cpp" />
+    <ClCompile Include="tasstartupdialog.cpp" />
+    <ClCompile Include="taseditorwindow.cpp" />
+    <ClCompile Include="textureviewerwindow.cpp" />
     <ClCompile Include="interfacesettingswidget.cpp" />
     <ClCompile Include="advancedsettingswidget.cpp" />
     <ClCompile Include="aboutdialog.cpp" />
@@ -40,6 +45,7 @@
     <ClCompile Include="logwindow.cpp" />
     <ClCompile Include="graphicssettingswidget.cpp" />
     <ClCompile Include="memoryscannerwindow.cpp" />
+    <ClCompile Include="vramviewerwindow.cpp" />
     <ClCompile Include="selectdiscdialog.cpp" />
     <ClCompile Include="vcruntimecheck.cpp" />
     <ClCompile Include="qtthemes.cpp" />
@@ -59,6 +65,7 @@
     <ClInclude Include="resource.h" />
     <ClInclude Include="controllersettingwidgetbinder.h" />
     <ClInclude Include="pch.h" />
+    <ClInclude Include="duckstation_mcpserver.h" />
     <ClInclude Include="qtwindowinfo.h" />
   </ItemGroup>
   <ItemGroup>
@@ -75,6 +82,9 @@
     <QtMoc Include="gamelistwidget.h" />
     <QtMoc Include="mainwindow.h" />
     <QtMoc Include="qthost.h" />
+    <QtMoc Include="ramwatchwindow.h" />
+    <QtMoc Include="textureviewerwindow.h" />
+    <QtMoc Include="vramviewerwindow.h" />
     <QtMoc Include="settingswindow.h" />
     <QtMoc Include="hotkeysettingswidget.h" />
     <QtMoc Include="inputbindingwidgets.h" />

@@ -281,6 +281,17 @@ void Settings::Load(const SettingsInterface& si, const SettingsInterface& contro
   rewind_enable = si.GetBoolValue("Main", "RewindEnable", false);
   rewind_save_frequency = si.GetFloatValue("Main", "RewindFrequency", 10.0f);
   rewind_save_slots = static_cast<u16>(std::min(si.GetUIntValue("Main", "RewindSaveSlots", 10u), 65535u));
+
+  tas_greenzone_max_mb = std::clamp(si.GetUIntValue("Main", "TasGreenzoneMaxMB", 512u), 32u, 4096u);
+  tas_greenzone_tail_interval = std::clamp(si.GetUIntValue("Main", "TasGreenzoneTailInterval", 4u), 1u, 4096u);
+  tas_greenzone_mid_interval = std::clamp(si.GetUIntValue("Main", "TasGreenzoneMidInterval", 20u), 1u, 4096u);
+  tas_greenzone_ancient_interval = std::clamp(si.GetUIntValue("Main", "TasGreenzoneAncientInterval", 400u), 1u, 100000u);
+  tas_greenzone_tail_window_frames =
+    std::clamp(si.GetUIntValue("Main", "TasGreenzoneTailWindowFrames", 500u), 1u, 1000000u);
+  tas_greenzone_mid_window_frames =
+    std::clamp(si.GetUIntValue("Main", "TasGreenzoneMidWindowFrames", 4000u), 1u, 1000000u);
+  tas_greenzone_seek_capture_interval =
+    std::clamp(si.GetUIntValue("Main", "TasGreenzoneSeekCaptureInterval", 120u), 1u, 100000u);
   runahead_frames = static_cast<u8>(std::min(si.GetUIntValue("Main", "RunaheadFrameCount", 0u), 255u));
   runahead_for_analog_input = si.GetBoolValue("Main", "RunaheadForAnalogInput", false);
 
@@ -561,6 +572,8 @@ void Settings::Load(const SettingsInterface& si, const SettingsInterface& contro
 #ifndef __ANDROID__
   enable_gdb_server = si.GetBoolValue("Debug", "EnableGDBServer");
   gdb_server_port = static_cast<u16>(si.GetUIntValue("Debug", "GDBServerPort", DEFAULT_GDB_SERVER_PORT));
+  enable_mcp_server = si.GetBoolValue("Debug", "EnableMCPServer");
+  mcp_server_port = static_cast<u16>(si.GetUIntValue("Debug", "MCPServerPort", DEFAULT_MCP_SERVER_PORT));
 #endif
 
   texture_replacements.enable_texture_replacements =
@@ -676,6 +689,14 @@ void Settings::Save(SettingsInterface& si, bool ignore_base) const
   si.SetBoolValue("Main", "RewindEnable", rewind_enable);
   si.SetFloatValue("Main", "RewindFrequency", rewind_save_frequency);
   si.SetUIntValue("Main", "RewindSaveSlots", rewind_save_slots);
+
+  si.SetUIntValue("Main", "TasGreenzoneMaxMB", tas_greenzone_max_mb);
+  si.SetUIntValue("Main", "TasGreenzoneTailInterval", tas_greenzone_tail_interval);
+  si.SetUIntValue("Main", "TasGreenzoneMidInterval", tas_greenzone_mid_interval);
+  si.SetUIntValue("Main", "TasGreenzoneAncientInterval", tas_greenzone_ancient_interval);
+  si.SetUIntValue("Main", "TasGreenzoneTailWindowFrames", tas_greenzone_tail_window_frames);
+  si.SetUIntValue("Main", "TasGreenzoneMidWindowFrames", tas_greenzone_mid_window_frames);
+  si.SetUIntValue("Main", "TasGreenzoneSeekCaptureInterval", tas_greenzone_seek_capture_interval);
   si.SetUIntValue("Main", "RunaheadFrameCount", runahead_frames);
   si.SetBoolValue("Main", "RunaheadForAnalogInput", runahead_for_analog_input);
 
@@ -890,6 +911,8 @@ void Settings::Save(SettingsInterface& si, bool ignore_base) const
 #ifndef __ANDROID__
   si.SetBoolValue("Debug", "EnableGDBServer", enable_gdb_server);
   si.SetUIntValue("Debug", "GDBServerPort", gdb_server_port);
+  si.SetBoolValue("Debug", "EnableMCPServer", enable_mcp_server);
+  si.SetUIntValue("Debug", "MCPServerPort", mcp_server_port);
 #endif
 
   si.SetBoolValue("TextureReplacements", "EnableTextureReplacements", texture_replacements.enable_texture_replacements);
@@ -1171,6 +1194,7 @@ void Settings::ApplySettingRestrictions()
 
 #ifndef __ANDROID__
     enable_gdb_server = false;
+    enable_mcp_server = false;
 #endif
 
     gpu_show_vram = false;

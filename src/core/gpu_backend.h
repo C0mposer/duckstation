@@ -96,6 +96,14 @@ public:
   void ResetStatistics();
   void UpdateStatistics(u32 frame_count);
 
+  /// Synchronously downloads VRAM into host memory (g_vram) without queueing a video-thread command.
+  /// Only valid from the video thread while processing GPU commands (e.g. texture debugger frame hooks);
+  /// from other threads use GPU::ReadVRAM instead.
+  ALWAYS_INLINE void DebuggerDownloadVRAMSync(u32 x, u32 y, u32 width, u32 height)
+  {
+    ReadVRAM(x, y, width, height);
+  }
+
   /// Screen-aligned vertex type for various draw types.
   struct ScreenVertex
   {

@@ -4,7 +4,10 @@
 #include <QtGui/QKeyEvent>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
+#include <QtGui/QGuiApplication>
 #include <QtWidgets/QScrollBar>
+#include <algorithm>
+#include <cctype>
 #include <cstring>
 
 #include "moc_memoryviewwidget.cpp"
@@ -34,7 +37,10 @@ int MemoryViewWidget::addressWidth() const
 
 int MemoryViewWidget::hexWidth() const
 {
-  return (m_bytes_per_line * 4) * m_char_width;
+  const size_t group_size = ClampGroupSize(m_group_size);
+  const int columns = static_cast<int>(m_bytes_per_line / group_size);
+  const int chars_per_column = static_cast<int>(group_size * 2) + 1;
+  return ((columns * chars_per_column) + 1) * m_char_width;
 }
 
 int MemoryViewWidget::asciiWidth() const
@@ -60,6 +66,16 @@ size_t MemoryViewWidget::topAddress() const
   return static_cast<size_t>(verticalScrollBar()->value()) * m_bytes_per_line + m_address_offset;
 }
 
+size_t MemoryViewWidget::selectedRangeStartAddress() const
+{
+  return (m_selection_start != INVALID_SELECTED_ADDRESS) ? (m_selection_start + m_address_offset) : INVALID_SELECTED_ADDRESS;
+}
+
+size_t MemoryViewWidget::selectedRangeEndAddress() const
+{
+  return (m_selection_end != INVALID_SELECTED_ADDRESS) ? (m_selection_end + m_address_offset) : INVALID_SELECTED_ADDRESS;
+}
+
 void MemoryViewWidget::setData(size_t address_offset, void* data_ptr, size_t data_size, bool data_editable,
                                EditCallback edit_callback)
 {
@@ -68,6 +84,10 @@ void MemoryViewWidget::setData(size_t address_offset, void* data_ptr, size_t dat
   m_data_editable = data_editable;
   m_address_offset = address_offset;
   m_selected_address = INVALID_SELECTED_ADDRESS;
+  m_selection_anchor_address = INVALID_SELECTED_ADDRESS;
+  m_selection_start = INVALID_SELECTED_ADDRESS;
+  m_selection_end = INVALID_SELECTED_ADDRESS;
+  m_secondary_selected_offsets.clear();
   m_edit_callback = edit_callback;
   m_last_data_start_offset = 0;
   m_last_data.clear();
@@ -89,13 +109,19 @@ void MemoryViewWidget::clearHighlightRange()
   viewport()->update();
 }
 
+void MemoryViewWidget::setFrozenHighlightRanges(std::vector<std::pair<size_t, size_t>> ranges)
+{
+  m_frozen_highlight_ranges = std::move(ranges);
+  viewport()->update();
+}
+
 void MemoryViewWidget::scrollToOffset(size_t offset, bool select /* = true */)
 {
   const unsigned row = static_cast<unsigned>(offset / m_bytes_per_line);
   verticalScrollBar()->setSliderPosition(static_cast<int>(row));
   horizontalScrollBar()->setSliderPosition(0);
   if (select)
-    setSelection(offset, false);
+    setSelection(offset, false, false);
 }
 
 void MemoryViewWidget::scrollToAddress(size_t address)
@@ -103,6 +129,65 @@ void MemoryViewWidget::scrollToAddress(size_t address)
   const unsigned row = static_cast<unsigned>((address - m_start_offset) / m_bytes_per_line);
   verticalScrollBar()->setSliderPosition(static_cast<int>(row));
   horizontalScrollBar()->setSliderPosition(0);
+}
+
+void MemoryViewWidget::setGroupSize(u32 group_size)
+{
+  m_group_size = static_cast<u32>(ClampGroupSize(group_size));
+  m_group_edit_hex.clear();
+  if (m_selected_address != INVALID_SELECTED_ADDRESS)
+    m_selected_address = groupFloor(m_selected_address);
+  if (m_selection_anchor_address != INVALID_SELECTED_ADDRESS)
+    m_selection_anchor_address = groupFloor(m_selection_anchor_address);
+  if (m_selection_start != INVALID_SELECTED_ADDRESS)
+    m_selection_start = groupFloor(m_selection_start);
+  if (m_selection_end != INVALID_SELECTED_ADDRESS && m_selection_end > 0)
+    m_selection_end = groupCeilInclusive(m_selection_end - 1) + 1;
+  forceRefresh();
+}
+
+std::vector<u8> MemoryViewWidget::copySelectionBytes() const
+{
+  std::vector<u8> bytes;
+  if (!m_data || m_selection_start == INVALID_SELECTED_ADDRESS || m_selection_end == INVALID_SELECTED_ADDRESS ||
+      m_selection_end <= m_selection_start)
+  {
+    return bytes;
+  }
+
+  const size_t length = std::min(m_selection_end, m_data_size) - std::min(m_selection_start, m_data_size);
+  bytes.resize(length);
+  std::memcpy(bytes.data(), static_cast<const u8*>(m_data) + m_selection_start, length);
+  return bytes;
+}
+
+std::vector<u8> MemoryViewWidget::copySelectionBytesRendered() const
+{
+  std::vector<u8> bytes;
+  if (!m_data || m_selection_start == INVALID_SELECTED_ADDRESS || m_selection_end == INVALID_SELECTED_ADDRESS ||
+      m_selection_end <= m_selection_start)
+  {
+    return bytes;
+  }
+
+  const size_t group_size = ClampGroupSize(m_group_size);
+  for (size_t addr = m_selection_start; addr < m_selection_end; addr += group_size)
+  {
+    if (addr >= m_data_size)
+      break;
+    const size_t available = std::min(group_size, m_data_size - addr);
+    u32 value = 0;
+    for (size_t i = 0; i < available; i++)
+      value |= static_cast<u32>(*(static_cast<const unsigned char*>(m_data) + addr + i)) << (i * 8);
+
+    for (size_t byte_index = 0; byte_index < available; byte_index++)
+    {
+      const size_t shift = (available - 1 - byte_index) * 8;
+      bytes.push_back(static_cast<u8>((value >> shift) & 0xFF));
+    }
+  }
+
+  return bytes;
 }
 
 void MemoryViewWidget::setFont(const QFont& font)
@@ -119,7 +204,10 @@ void MemoryViewWidget::resizeEvent(QResizeEvent* event)
 void MemoryViewWidget::mousePressEvent(QMouseEvent* event)
 {
   if ((event->buttons() & Qt::LeftButton) != 0)
-    updateSelectedByte(event->pos());
+  {
+    const Qt::KeyboardModifiers mods = event->modifiers();
+    updateSelectedByte(event->pos(), (mods & Qt::ShiftModifier) != 0, (mods & Qt::ControlModifier) != 0);
+  }
 
   QAbstractScrollArea::mousePressEvent(event);
 }
@@ -127,7 +215,7 @@ void MemoryViewWidget::mousePressEvent(QMouseEvent* event)
 void MemoryViewWidget::mouseMoveEvent(QMouseEvent* event)
 {
   if ((event->buttons() & Qt::LeftButton) != 0)
-    updateSelectedByte(event->pos());
+    updateSelectedByte(event->pos(), true, false);
 
   QAbstractScrollArea::mouseMoveEvent(event);
 }
@@ -141,10 +229,7 @@ void MemoryViewWidget::keyPressEvent(QKeyEvent* event)
     {
       if (m_selected_address > 0)
       {
-        m_selected_address--;
-        m_editing_nibble = -1;
-        forceRefresh();
-        notifySelectedAddressChanged();
+        setSelection(m_selected_address - 1, false, false);
       }
     }
     else
@@ -165,9 +250,7 @@ void MemoryViewWidget::keyPressEvent(QKeyEvent* event)
               m_edit_callback(m_selected_address, 1);
           }
 
-          m_selected_address = std::min(m_selected_address + 1, m_data_size - 1);
-          forceRefresh();
-          notifySelectedAddressChanged();
+          setSelection(std::min(m_selected_address + 1, m_data_size - 1), true, false);
         }
         else
         {
@@ -180,28 +263,47 @@ void MemoryViewWidget::keyPressEvent(QKeyEvent* event)
             nibble = ch - '0';
           if (nibble >= 0)
           {
-            m_editing_nibble++;
+            const size_t group_size = ClampGroupSize(m_group_size);
+            const size_t group_start = groupFloor(m_selected_address);
+            if (group_start + group_size > m_data_size)
+              return;
 
-            expandCurrentDataToInclude(m_selected_address);
-
-            unsigned char* pdata = static_cast<unsigned char*>(m_data) + m_selected_address;
-            const unsigned char new_value = (*pdata & ~(0xf0 >> (m_editing_nibble * 4))) |
-                                            (static_cast<unsigned char>(nibble) << ((1 - m_editing_nibble) * 4));
-            if (*pdata != new_value)
+            m_group_edit_hex.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(ch))));
+            m_editing_nibble = static_cast<s32>(m_group_edit_hex.size()) - 1;
+            if (m_group_edit_hex.size() == (group_size * 2))
             {
-              *pdata = new_value;
-              if (m_edit_callback)
-                m_edit_callback(m_selected_address, 1);
-            }
+              u32 value = 0;
+              bool valid_hex = true;
+              for (const char nibble_char : m_group_edit_hex)
+              {
+                value <<= 4;
+                if (nibble_char >= '0' && nibble_char <= '9')
+                  value |= static_cast<u32>(nibble_char - '0');
+                else if (nibble_char >= 'A' && nibble_char <= 'F')
+                  value |= static_cast<u32>(nibble_char - 'A' + 10);
+                else
+                  valid_hex = false;
+              }
 
-            if (m_editing_nibble == 1)
-            {
+              if (valid_hex)
+              {
+                expandCurrentDataToInclude(group_start);
+                expandCurrentDataToInclude(group_start + group_size - 1);
+                unsigned char* pdata = static_cast<unsigned char*>(m_data) + group_start;
+                for (size_t i = 0; i < group_size; i++)
+                  pdata[i] = static_cast<unsigned char>((value >> (i * 8)) & 0xFF); // LE grouped writes
+                if (m_edit_callback)
+                  m_edit_callback(group_start, group_size);
+              }
+
+              m_group_edit_hex.clear();
               m_editing_nibble = -1;
-              m_selected_address = std::min(m_selected_address + 1, m_data_size - 1);
-              notifySelectedAddressChanged();
+              setSelection(std::min(group_start + group_size, m_data_size - 1), false, false);
             }
-
-            forceRefresh();
+            else
+            {
+              forceRefresh();
+            }
           }
         }
       }
@@ -211,38 +313,40 @@ void MemoryViewWidget::keyPressEvent(QKeyEvent* event)
   if (m_data_size > 0 &&
       ((key >= Qt::Key_Left && key <= Qt::Key_Down) || key == Qt::Key_PageUp || key == Qt::Key_PageDown))
   {
+    const size_t step = std::max<size_t>(m_group_size, 1);
+    size_t new_selected_address = (m_selected_address == INVALID_SELECTED_ADDRESS) ? 0 : m_selected_address;
     if (key == Qt::Key_Left)
     {
-      m_selected_address = (m_selected_address > 0) ? (m_selected_address - 1) : 0;
+      new_selected_address = (new_selected_address >= step) ? (new_selected_address - step) : 0;
     }
     else if (key == Qt::Key_Right)
     {
-      m_selected_address = std::min(m_selected_address + 1, m_data_size - 1);
+      new_selected_address = std::min(new_selected_address + step, m_data_size - 1);
     }
     else if (key == Qt::Key_Up)
     {
-      m_selected_address = (m_selected_address < 16) ? m_selected_address : (m_selected_address - 16);
+      new_selected_address = (new_selected_address < 16) ? new_selected_address : (new_selected_address - 16);
     }
     else if (key == Qt::Key_Down)
     {
-      m_selected_address = ((m_selected_address + 16) < m_data_size) ? (m_selected_address + 16) : m_selected_address;
+      new_selected_address =
+        ((new_selected_address + 16) < m_data_size) ? (new_selected_address + 16) : new_selected_address;
     }
     else if (key == Qt::Key_PageUp)
     {
-      m_selected_address = (m_selected_address >= (m_rows_visible * m_bytes_per_line)) ?
-                             (m_selected_address - (m_rows_visible * m_bytes_per_line)) :
-                             0;
+      new_selected_address = (new_selected_address >= (m_rows_visible * m_bytes_per_line)) ?
+                               (new_selected_address - (m_rows_visible * m_bytes_per_line)) :
+                               0;
     }
     else if (key == Qt::Key_PageDown)
     {
-      m_selected_address = std::min((m_selected_address + (m_rows_visible * m_bytes_per_line)), m_data_size - 1);
+      new_selected_address = std::min((new_selected_address + (m_rows_visible * m_bytes_per_line)), m_data_size - 1);
     }
 
-    m_editing_nibble = -1;
-    forceRefresh();
-    expandCurrentDataToInclude(m_selected_address);
-    adjustScrollToInclude(m_selected_address);
-    notifySelectedAddressChanged();
+    const bool extend_selection = (event->modifiers() & Qt::ShiftModifier) != 0;
+    setSelection(new_selected_address, false, extend_selection);
+    expandCurrentDataToInclude(new_selected_address);
+    adjustScrollToInclude(new_selected_address);
     return;
   }
 
@@ -269,6 +373,8 @@ void MemoryViewWidget::paintEvent(QPaintEvent* event)
   const QColor selected_color = dark ? palette.color(QPalette::Highlight) : QColor(190, 190, 190);
   const QColor text_color = palette.color(QPalette::WindowText);
   const QColor highlight_color(100, 100, 0);
+  const QColor frozen_color = dark ? QColor(70, 40, 120) : QColor(185, 170, 230);
+  const QColor frozen_selected_color = dark ? QColor(120, 70, 170) : QColor(165, 120, 235);
   const QColor edited_color = dark ? QColor(255, 80, 80) : QColor(191, 121, 20);
   const int offsetX = horizontalScrollBar()->value();
 
@@ -285,7 +391,8 @@ void MemoryViewWidget::paintEvent(QPaintEvent* event)
     const size_t data_offset = m_start_offset + (row * m_bytes_per_line);
     const unsigned row_address = static_cast<unsigned>(m_address_offset + data_offset);
     const int draw_x = m_char_width / 2 - offsetX;
-    if (RangesOverlap(data_offset, data_offset + m_bytes_per_line, m_selected_address, m_selected_address + 1))
+    if (m_selection_end > m_selection_start &&
+        RangesOverlap(data_offset, data_offset + m_bytes_per_line, m_selection_start, m_selection_end))
       painter.fillRect(0, y - m_char_height + 3, addressWidth(), m_char_height, selected_color);
     else if (RangesOverlap(data_offset, data_offset + m_bytes_per_line, m_highlight_start, m_highlight_end))
       painter.fillRect(0, y - m_char_height + 3, addressWidth(), m_char_height, highlight_color);
@@ -300,10 +407,12 @@ void MemoryViewWidget::paintEvent(QPaintEvent* event)
   painter.drawLine(lx - offsetX, 0, lx - offsetX, height());
 
   // hex data
-  const int HEX_CHAR_WIDTH = 4 * m_char_width;
+  const size_t group_size = ClampGroupSize(m_group_size);
+  const unsigned groups_per_line = static_cast<unsigned>(m_bytes_per_line / group_size);
+  const int HEX_CHAR_WIDTH = static_cast<int>((group_size * 2 + 1) * m_char_width);
 
   x = lx - offsetX;
-  for (unsigned col = 0; col < m_bytes_per_line; col++)
+  for (unsigned col = 0; col < groups_per_line; col++)
   {
     if ((col % 2) != 0)
       painter.fillRect(x, 0, HEX_CHAR_WIDTH, height(), alt_fill_color);
@@ -313,9 +422,9 @@ void MemoryViewWidget::paintEvent(QPaintEvent* event)
 
   y = m_char_height;
   x = lx - offsetX + m_char_width;
-  for (unsigned col = 0; col < m_bytes_per_line; col++)
+  for (unsigned col = 0; col < groups_per_line; col++)
   {
-    painter.drawText(x, y, QString::asprintf("%02X", col));
+    painter.drawText(x, y, QString::asprintf("%X", static_cast<unsigned>(col * group_size)));
     x += HEX_CHAR_WIDTH;
   }
 
@@ -326,39 +435,52 @@ void MemoryViewWidget::paintEvent(QPaintEvent* event)
   for (unsigned row = 0; row <= num_rows; row++)
   {
     x = lx - offsetX + m_char_width;
-    for (unsigned col = 0; col < m_bytes_per_line && offset < m_data_size; col++, offset++)
+    for (unsigned col = 0; col < groups_per_line && offset < m_data_size; col++, offset += group_size)
     {
-      unsigned char value;
-      std::memcpy(&value, static_cast<const unsigned char*>(m_data) + offset, sizeof(value));
-      if (m_selected_address == offset)
+      const size_t available = std::min(group_size, m_data_size - offset);
+      u32 value = 0;
+      for (size_t i = 0; i < available; i++)
+        value |= static_cast<u32>(*(static_cast<const unsigned char*>(m_data) + offset + i)) << (i * 8);
+      bool is_frozen = false;
+      for (const auto& [freeze_start, freeze_end] : m_frozen_highlight_ranges)
+      {
+        if (offset >= freeze_start && offset < freeze_end)
+        {
+          is_frozen = true;
+          break;
+        }
+      }
+
+      const bool is_selected = isInSelection(offset);
+      if (is_selected && is_frozen)
+        painter.fillRect(x - m_char_width, y - m_char_height + 4, HEX_CHAR_WIDTH, m_char_height, frozen_selected_color);
+      else if (is_selected)
         painter.fillRect(x - m_char_width, y - m_char_height + 4, HEX_CHAR_WIDTH, m_char_height, selected_color);
+      else if (is_frozen)
+        painter.fillRect(x - m_char_width, y - m_char_height + 4, HEX_CHAR_WIDTH, m_char_height, frozen_color);
       else if (offset >= m_highlight_start && offset < m_highlight_end)
         painter.fillRect(x - m_char_width, y - m_char_height + 4, HEX_CHAR_WIDTH, m_char_height, highlight_color);
 
-      if (m_selected_address != offset || m_editing_nibble != 0 || m_selection_was_ascii) [[likely]]
+      const QString text = QString::asprintf("%0*X", static_cast<int>(group_size * 2), value);
+      bool changed = false;
+      for (size_t i = 0; i < available; i++)
       {
-        const QString text = QString::asprintf("%02X", value);
-        const size_t view_offset = offset - m_last_data_start_offset; // may underflow, but unsigned so it's okay
-        if (view_offset < m_last_data.size() && value != m_last_data[view_offset])
+        const size_t view_offset = (offset + i) - m_last_data_start_offset;
+        if (view_offset < m_last_data.size() && *(static_cast<const unsigned char*>(m_data) + offset + i) != m_last_data[view_offset])
         {
-          painter.setPen(edited_color);
-          painter.drawText(x, y, text);
-          painter.setPen(text_color);
+          changed = true;
+          break;
         }
-        else
-        {
-          painter.drawText(x, y, text);
-        }
+      }
+
+      if (changed)
+      {
+        painter.setPen(edited_color);
+        painter.drawText(x, y, text);
+        painter.setPen(text_color);
       }
       else
-      {
-        const QString high = QString::asprintf("%X", value >> 4);
-        const QRect low_rc = painter.boundingRect(x, y, HEX_CHAR_WIDTH, m_char_height, 0, high);
-        painter.setPen(edited_color);
-        painter.drawText(x, y, high);
-        painter.setPen(text_color);
-        painter.drawText(x + low_rc.width(), y, QString::asprintf("%X", (value & 0xF)));
-      }
+        painter.drawText(x, y, text);
 
       x += HEX_CHAR_WIDTH;
     }
@@ -389,8 +511,23 @@ void MemoryViewWidget::paintEvent(QPaintEvent* event)
     {
       unsigned char value;
       std::memcpy(&value, static_cast<const unsigned char*>(m_data) + offset, sizeof(value));
-      if (m_selected_address == offset)
+      bool is_frozen = false;
+      for (const auto& [freeze_start, freeze_end] : m_frozen_highlight_ranges)
+      {
+        if (offset >= freeze_start && offset < freeze_end)
+        {
+          is_frozen = true;
+          break;
+        }
+      }
+
+      const bool is_selected = isInSelection(groupFloor(offset));
+      if (is_selected && is_frozen)
+        painter.fillRect(x, y - m_char_height + 4, 2 * m_char_width, m_char_height, frozen_selected_color);
+      else if (is_selected)
         painter.fillRect(x, y - m_char_height + 4, 2 * m_char_width, m_char_height, selected_color);
+      else if (is_frozen)
+        painter.fillRect(x, y - m_char_height + 4, 2 * m_char_width, m_char_height, frozen_color);
       else if (offset >= m_highlight_start && offset < m_highlight_end)
         painter.fillRect(x, y - m_char_height + 4, 2 * m_char_width, m_char_height, highlight_color);
 
@@ -412,7 +549,7 @@ void MemoryViewWidget::paintEvent(QPaintEvent* event)
   }
 }
 
-void MemoryViewWidget::updateSelectedByte(const QPoint& pos)
+void MemoryViewWidget::updateSelectedByte(const QPoint& pos, bool extend_selection, bool toggle_membership)
 {
   const int xpos = pos.x() + horizontalScrollBar()->value();
   const int ypos = pos.y();
@@ -434,9 +571,9 @@ void MemoryViewWidget::updateSelectedByte(const QPoint& pos)
       const int hex_end = addr_width + hexWidth() + m_char_width;
       if (xpos < hex_end)
       {
-        const int hex_char_width = 4 * m_char_width;
-        const int hex_offset = (xpos - addr_width) / hex_char_width;
-        new_selection = row_address + static_cast<size_t>(hex_offset);
+      const int hex_char_width = static_cast<int>((ClampGroupSize(m_group_size) * 2 + 1) * m_char_width);
+      const int hex_offset = (xpos - addr_width) / hex_char_width;
+      new_selection = row_address + static_cast<size_t>(hex_offset) * ClampGroupSize(m_group_size);
       }
       else
       {
@@ -455,19 +592,99 @@ void MemoryViewWidget::updateSelectedByte(const QPoint& pos)
     }
   }
 
-  setSelection(new_selection, new_ascii);
+  setSelection(new_selection, new_ascii, extend_selection, toggle_membership);
 }
 
-void MemoryViewWidget::setSelection(size_t new_selection, bool new_ascii)
+void MemoryViewWidget::setSelection(size_t new_selection, bool new_ascii, bool extend_selection, bool toggle_membership)
 {
-  if (new_selection != m_selected_address || new_ascii != m_selection_was_ascii)
+  if (new_selection >= m_data_size)
+    new_selection = INVALID_SELECTED_ADDRESS;
+
+  if (new_selection == INVALID_SELECTED_ADDRESS)
   {
-    m_selected_address = new_selection;
-    m_selection_was_ascii = new_ascii;
+    const bool changed = (m_selected_address != INVALID_SELECTED_ADDRESS || m_selection_start != INVALID_SELECTED_ADDRESS ||
+                          m_selection_end != INVALID_SELECTED_ADDRESS);
+    m_selected_address = INVALID_SELECTED_ADDRESS;
+    m_selection_anchor_address = INVALID_SELECTED_ADDRESS;
+    m_selection_start = INVALID_SELECTED_ADDRESS;
+    m_selection_end = INVALID_SELECTED_ADDRESS;
+    m_secondary_selected_offsets.clear();
+    if (changed)
+    {
+      m_editing_nibble = -1;
+      forceRefresh();
+      notifySelectedAddressChanged();
+      notifySelectionRangeChanged();
+    }
+    return;
+  }
+
+  const size_t aligned_selection = groupFloor(new_selection);
+  const size_t group_size = ClampGroupSize(m_group_size);
+  if (toggle_membership)
+  {
+    if (m_selected_address == aligned_selection)
+    {
+      m_selected_address = INVALID_SELECTED_ADDRESS;
+      m_selection_anchor_address = INVALID_SELECTED_ADDRESS;
+      m_selection_start = INVALID_SELECTED_ADDRESS;
+      m_selection_end = INVALID_SELECTED_ADDRESS;
+      m_secondary_selected_offsets.clear();
+    }
+    else
+    {
+      const auto it = m_secondary_selected_offsets.find(aligned_selection);
+      if (it != m_secondary_selected_offsets.end())
+        m_secondary_selected_offsets.erase(it);
+      else
+        m_secondary_selected_offsets.insert(aligned_selection);
+
+      if (m_selected_address != INVALID_SELECTED_ADDRESS)
+      {
+        m_secondary_selected_offsets.insert(m_selected_address);
+        m_selection_anchor_address = m_selected_address;
+      }
+      rebuildSelectionFromSecondary();
+    }
+    m_group_edit_hex.clear();
     m_editing_nibble = -1;
     forceRefresh();
     notifySelectedAddressChanged();
+    notifySelectionRangeChanged();
+    return;
   }
+  if (!extend_selection || m_selection_anchor_address == INVALID_SELECTED_ADDRESS)
+    m_selection_anchor_address = aligned_selection;
+
+  const size_t range_start = std::min(aligned_selection, m_selection_anchor_address);
+  const size_t range_end = std::min(m_data_size, groupCeilInclusive(std::max(aligned_selection, m_selection_anchor_address)) + 1);
+  const bool changed = (aligned_selection != m_selected_address || new_ascii != m_selection_was_ascii ||
+                        range_start != m_selection_start || range_end != m_selection_end);
+  if (!changed)
+    return;
+
+  m_selected_address = aligned_selection;
+  m_selection_was_ascii = new_ascii;
+  m_selection_start = range_start;
+  m_selection_end = range_end;
+  if (!extend_selection)
+  {
+    m_secondary_selected_offsets.clear();
+  }
+  else
+  {
+    m_secondary_selected_offsets.clear();
+    for (size_t off = range_start; off + group_size <= range_end; off += group_size)
+    {
+      if (off != m_selected_address)
+        m_secondary_selected_offsets.insert(off);
+    }
+  }
+  m_group_edit_hex.clear();
+  m_editing_nibble = -1;
+  forceRefresh();
+  notifySelectedAddressChanged();
+  notifySelectionRangeChanged();
 }
 
 void MemoryViewWidget::expandCurrentDataToInclude(size_t offset)
@@ -555,4 +772,53 @@ void MemoryViewWidget::adjustContent()
 void MemoryViewWidget::notifySelectedAddressChanged()
 {
   emit selectedAddressChanged(selectedAddress());
+}
+
+void MemoryViewWidget::notifySelectionRangeChanged()
+{
+  emit selectionRangeChanged(selectedRangeStartAddress(), selectedRangeEndAddress());
+}
+
+void MemoryViewWidget::rebuildSelectionFromSecondary()
+{
+  if (m_selected_address == INVALID_SELECTED_ADDRESS && m_secondary_selected_offsets.empty())
+  {
+    m_selection_start = INVALID_SELECTED_ADDRESS;
+    m_selection_end = INVALID_SELECTED_ADDRESS;
+    return;
+  }
+
+  size_t min_offset =
+    (m_selected_address != INVALID_SELECTED_ADDRESS) ? m_selected_address : *m_secondary_selected_offsets.begin();
+  size_t max_offset =
+    (m_selected_address != INVALID_SELECTED_ADDRESS) ? m_selected_address : *m_secondary_selected_offsets.rbegin();
+  if (!m_secondary_selected_offsets.empty())
+  {
+    min_offset = std::min(min_offset, *m_secondary_selected_offsets.begin());
+    max_offset = std::max(max_offset, *m_secondary_selected_offsets.rbegin());
+  }
+  m_selection_start = min_offset;
+  m_selection_end = std::min(m_data_size, groupCeilInclusive(max_offset) + 1);
+}
+
+bool MemoryViewWidget::isInSelection(size_t offset) const
+{
+  return (m_selected_address == offset || m_secondary_selected_offsets.find(offset) != m_secondary_selected_offsets.end());
+}
+
+size_t MemoryViewWidget::ClampGroupSize(u32 group_size)
+{
+  return (group_size == 2 || group_size == 4) ? static_cast<size_t>(group_size) : 1;
+}
+
+size_t MemoryViewWidget::groupFloor(size_t offset) const
+{
+  const size_t clamped_group = ClampGroupSize(m_group_size);
+  return (offset / clamped_group) * clamped_group;
+}
+
+size_t MemoryViewWidget::groupCeilInclusive(size_t offset) const
+{
+  const size_t clamped_group = ClampGroupSize(m_group_size);
+  return groupFloor(offset) + clamped_group - 1;
 }

@@ -42,8 +42,10 @@
 #include "fmt/format.h"
 #include "imgui.h"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <optional>
 #include <thread>
 
 LOG_CHANNEL(GPU);
@@ -1404,6 +1406,30 @@ GSVector2 GPU::ConvertScreenCoordinatesToDisplayCoordinates(GSVector2 window_pos
   return display_pos;
 }
 
+std::optional<GSVector2i> GPU::MapDisplayCoordinatesToVRAMTexel(const GSVector2 display_pos) const
+{
+  const s32 dw = m_crtc_state.display_width;
+  const s32 dh = m_crtc_state.display_height;
+  if (dw <= 0 || dh <= 0)
+    return std::nullopt;
+
+  const float fx = std::clamp(display_pos.x, 0.0f, static_cast<float>(dw - 1));
+  const float fy = std::clamp(display_pos.y, 0.0f, static_cast<float>(dh - 1));
+  const s32 x = static_cast<s32>(std::floor(fx));
+  const s32 y = static_cast<s32>(std::floor(fy));
+
+  const s32 rel_x = x - static_cast<s32>(m_crtc_state.display_origin_left);
+  const s32 rel_y = y - static_cast<s32>(m_crtc_state.display_origin_top);
+  const s32 vw = m_crtc_state.display_vram_width;
+  const s32 vh = static_cast<s32>(m_crtc_state.display_vram_height) >>
+                 BoolToUInt8(IsInterlacedDisplayEnabled() && m_GPUSTAT.vertical_resolution);
+  if (rel_x < 0 || rel_y < 0 || rel_x >= vw || rel_y >= vh)
+    return std::nullopt;
+
+  return GSVector2i(static_cast<s32>(m_crtc_state.display_vram_left) + rel_x,
+                    static_cast<s32>(m_crtc_state.display_vram_top) + rel_y);
+}
+
 bool GPU::ConvertDisplayCoordinatesToBeamTicksAndLines(const GSVector2& display_pos, float x_scale, u32* out_tick,
                                                        u32* out_line) const
 {
@@ -2026,7 +2052,7 @@ void GPU::UpdateDisplay(bool submit_frame)
   const bool line_skip = (interlaced && m_GPUSTAT.vertical_resolution);
 
   // NOTE: Must be split out, since this can push commands itself (e.g. media capture).
-  GPUBackendFramePresentationParameters frame;
+  GPUBackendFramePresentationParameters frame = {};
   submit_frame = (submit_frame && System::GetFramePresentationParameters(&frame));
 
   GPUBackendUpdateDisplayCommand* cmd = GPUBackend::NewUpdateDisplayCommand();

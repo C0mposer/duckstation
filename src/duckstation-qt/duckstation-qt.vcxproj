@@ -33,7 +33,9 @@
     <ClCompile Include="memoryeditorwindow.cpp" />
     <ClCompile Include="memoryscannerwindow.cpp" />
     <ClCompile Include="memoryviewwidget.cpp" />
+    <ClCompile Include="textureviewerwindow.cpp" />
     <ClCompile Include="displaywidget.cpp" />
+    <ClCompile Include="duckstation_mcpserver.cpp" />
     <ClCompile Include="gamelistsettingswidget.cpp" />
     <ClCompile Include="gamelistwidget.cpp" />
     <ClCompile Include="gamesummarywidget.cpp" />
@@ -47,6 +49,10 @@
     <ClCompile Include="postprocessingsettingswidget.cpp" />
     <ClCompile Include="qtthemes.cpp" />
     <ClCompile Include="qthost.cpp" />
+    <ClCompile Include="ramwatchwindow.cpp" />
+    <ClCompile Include="tasstartupdialog.cpp" />
+    <ClCompile Include="taseditorwindow.cpp" />
+    <ClCompile Include="vramviewerwindow.cpp" />
     <ClCompile Include="qtprogresscallback.cpp" />
     <ClCompile Include="qtutils.cpp" />
     <ClCompile Include="qtwindowinfo.cpp" />
@@ -66,6 +72,7 @@
     <QtMoc Include="memorycardsettingswidget.h" />
     <QtMoc Include="memorycardeditorwindow.h" />
     <QtMoc Include="displaywidget.h" />
+    <ClInclude Include="duckstation_mcpserver.h" />
     <QtMoc Include="interfacesettingswidget.h" />
     <QtMoc Include="hotkeysettingswidget.h" />
     <QtMoc Include="inputbindingwidgets.h" />
@@ -106,6 +113,9 @@
     <QtMoc Include="postprocessingsettingswidget.h" />
     <QtMoc Include="mainwindow.h" />
     <QtMoc Include="qthost.h" />
+    <QtMoc Include="ramwatchwindow.h" />
+    <QtMoc Include="textureviewerwindow.h" />
+    <QtMoc Include="vramviewerwindow.h" />
     <QtMoc Include="foldersettingswidget.h" />
     <ClInclude Include="qtutils.h" />
     <QtMoc Include="settingswindow.h" />

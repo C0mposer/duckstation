@@ -15,6 +15,7 @@
 #include <array>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <tuple>
@@ -202,6 +203,10 @@ public:
   bool ConvertDisplayCoordinatesToBeamTicksAndLines(const GSVector2& display_pos, float x_scale, u32* out_tick,
                                                     u32* out_line) const;
 
+  /// Maps display-space coordinates (from ConvertScreenCoordinatesToDisplayCoordinates) to a VRAM texel inside the
+  /// currently configured display scan-out region. Used by the texture debugger's screen pick.
+  std::optional<GSVector2i> MapDisplayCoordinatesToVRAMTexel(GSVector2 display_pos) const;
+
   // Returns the current beam position.
   void GetBeamPosition(u32* out_ticks, u32* out_line);
 
@@ -227,6 +232,14 @@ public:
 
   // Dumps raw VRAM to a file.
   bool DumpVRAMToFile(std::string path, Error* error);
+
+  // Debugger helpers for VRAM inspection/editing. Must be called on the core thread.
+  ALWAYS_INLINE void DebuggerReadVRAM(u16 x, u16 y, u16 width, u16 height) { ReadVRAM(x, y, width, height); }
+  ALWAYS_INLINE void DebuggerUpdateVRAM(u16 x, u16 y, u16 width, u16 height, const void* data, bool set_mask,
+                                        bool check_mask)
+  {
+    UpdateVRAM(x, y, width, height, data, set_mask, check_mask);
+  }
 
   // Kicks the current frame to the backend for display.
   void UpdateDisplay(bool submit_frame);

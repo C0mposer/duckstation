@@ -75,6 +75,9 @@ public:
   u32 GetButtonStateBits() const override;
   std::optional<u32> GetAnalogInputBytes() const override;
 
+  /// Used by TAS playback to set stick bytes directly (0–255, neutral 0x80), bypassing half-axis merge.
+  void ApplyTasAxes(u8 left_x, u8 left_y, u8 right_x, u8 right_y);
+
   void ResetTransferState() override;
   bool Transfer(const u8 data_in, u8* data_out) override;
 

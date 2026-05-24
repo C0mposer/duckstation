@@ -11,6 +11,9 @@ void Initialize();
 void Reset();
 void Shutdown();
 
+/// After main RAM size changes (2MB <-> 8MB), grow PGXP RAM tracking if needed.
+void ResizeRAMValueTrackingIfNeeded();
+
 /// Returns true if PGXP state should be saved to memory save states.
 bool ShouldSavePGXPState();
 

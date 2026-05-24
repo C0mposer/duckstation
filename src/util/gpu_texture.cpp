@@ -435,6 +435,10 @@ bool GPUDownloadTexture::ReadTexels(u32 x, u32 y, u32 width, u32 height, void* o
 
   u32 copy_offset, copy_size, copy_rows;
   GetTransferSize(x, y, width, height, m_current_pitch, &copy_offset, &copy_size, &copy_rows);
-  StringUtil::StrideMemCpy(out_ptr, out_stride, m_map_pointer + copy_offset, m_current_pitch, copy_size, copy_rows);
+  const u8* const src = m_map_pointer + copy_offset;
+  if (src == static_cast<const u8*>(out_ptr) && out_stride == m_current_pitch)
+    return true;
+
+  StringUtil::StrideMemCpy(out_ptr, out_stride, src, m_current_pitch, copy_size, copy_rows);
   return true;
 }
