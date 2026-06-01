@@ -48,6 +48,7 @@
   X(PlatformMisc)                                                                                                      \
   X(PostProcessing)                                                                                                    \
   X(PIO)                                                                                                               \
+  X(PS1Exception)                                                                                                      \
   X(ReShadeFXShader)                                                                                                   \
   X(Recompiler)                                                                                                        \
   X(SDL)                                                                                                               \

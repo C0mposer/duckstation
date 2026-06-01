@@ -6,6 +6,7 @@
 #include "cpu_code_cache_private.h"
 #include "cpu_core_private.h"
 #include "cpu_disasm.h"
+#include "cpu_exception_report.h"
 #include "cpu_pgxp.h"
 #include "gte.h"
 #include "host.h"
@@ -348,6 +349,8 @@ ALWAYS_INLINE_RELEASE u32 CPU::GetExceptionVector(bool debug_exception /* = fals
 
 ALWAYS_INLINE_RELEASE void CPU::RaiseException(u32 CAUSE_bits, u32 EPC, u32 vector)
 {
+  LogExceptionReport(CAUSE_bits, EPC, vector);
+
   g_state.cop0_regs.EPC = EPC;
   g_state.cop0_regs.cause.bits = (g_state.cop0_regs.cause.bits & ~Cop0Registers::CAUSE::EXCEPTION_WRITE_MASK) |
                                  (CAUSE_bits & Cop0Registers::CAUSE::EXCEPTION_WRITE_MASK);

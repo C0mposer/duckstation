@@ -323,6 +323,7 @@ void AdvancedSettingsWidget::addTweakOptions()
                         "EnableMCPServer", false);
   addIntRangeTweakOption(m_dialog, m_ui.tweakOptionTable, tr("MCP Server Port"), "Debug", "MCPServerPort", 1, 65535,
                          Settings::DEFAULT_MCP_SERVER_PORT);
+  addBooleanTweakOption(m_dialog, m_ui.tweakOptionTable, tr("Log Exceptions"), "Logging", "PS1Exception", true);
 
   addBooleanTweakOption(m_dialog, m_ui.tweakOptionTable, tr("Export Shared Memory"), "Hacks", "ExportSharedMemory",
                         false);
@@ -370,8 +371,9 @@ void AdvancedSettingsWidget::onResetToDefaultClicked()
     setBooleanTweakOption(m_ui.tweakOptionTable, i++, false);                // Allow booting without SBI file
     setBooleanTweakOption(m_ui.tweakOptionTable, i++, false);                // Enable GDB Server
     setIntRangeTweakOption(m_ui.tweakOptionTable, i++, Settings::DEFAULT_GDB_SERVER_PORT); // GDB Server Port
-    setBooleanTweakOption(m_ui.tweakOptionTable, i++, false);                             // Enable MCP Server
+    setBooleanTweakOption(m_ui.tweakOptionTable, i++, false);                              // Enable MCP Server
     setIntRangeTweakOption(m_ui.tweakOptionTable, i++, Settings::DEFAULT_MCP_SERVER_PORT); // MCP Server Port
+    setBooleanTweakOption(m_ui.tweakOptionTable, i++, true);                               // Log Exceptions
     setBooleanTweakOption(m_ui.tweakOptionTable, i++, false);                              // Export Shared Memory
     setBooleanTweakOption(m_ui.tweakOptionTable, i++, false);                              // Redirect SIO to TTY
     setBooleanTweakOption(m_ui.tweakOptionTable, i++, false);                              // Enable PCDRV
@@ -411,6 +413,7 @@ void AdvancedSettingsWidget::onResetToDefaultClicked()
   sif->DeleteValue("Debug", "GDBServerPort");
   sif->DeleteValue("Debug", "EnableMCPServer");
   sif->DeleteValue("Debug", "MCPServerPort");
+  sif->DeleteValue("Logging", "PS1Exception");
   sif->DeleteValue("SIO", "RedirectToTTY");
   sif->DeleteValue("PCDrv", "Enabled");
   sif->DeleteValue("PCDrv", "EnableWrites");

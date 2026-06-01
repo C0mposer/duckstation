@@ -13,6 +13,7 @@
     <ClCompile Include="cheats.cpp" />
     <ClCompile Include="core.cpp" />
     <ClCompile Include="cpu_core.cpp" />
+    <ClCompile Include="cpu_exception_report.cpp" />
     <ClCompile Include="cpu_disasm.cpp" />
     <ClCompile Include="cpu_code_cache.cpp" />
     <ClCompile Include="cpu_recompiler.cpp" />
@@ -105,6 +106,7 @@
     <ClInclude Include="cpu_code_cache_private.h" />
     <ClInclude Include="cpu_core.h" />
     <ClInclude Include="cpu_core_private.h" />
+    <ClInclude Include="cpu_exception_report.h" />
     <ClInclude Include="cpu_disasm.h" />
     <ClInclude Include="cpu_code_cache.h" />
     <ClInclude Include="cpu_recompiler.h" />

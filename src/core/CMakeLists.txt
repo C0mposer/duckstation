@@ -28,6 +28,8 @@ add_library(core
   cpu_core.cpp
   cpu_core.h
   cpu_core_private.h
+  cpu_exception_report.cpp
+  cpu_exception_report.h
   cpu_disasm.cpp
   cpu_disasm.h
   cpu_pgxp.cpp

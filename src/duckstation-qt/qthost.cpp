@@ -4,8 +4,8 @@
 #include "qthost.h"
 #include "autoupdaterdialog.h"
 #include "displaywidget.h"
-#include "logwindow.h"
 #include "duckstation_mcpserver.h"
+#include "logwindow.h"
 #include "mainwindow.h"
 #include "qtprogresscallback.h"
 #include "qtutils.h"
@@ -72,6 +72,7 @@
 #include <QtCore/QtLogging>
 #include <QtGui/QClipboard>
 #include <QtGui/QKeyEvent>
+#include <QtWidgets/QCheckBox>
 #include <QtWidgets/QFileDialog>
 #include <QtWidgets/QMessageBox>
 #include <algorithm>
@@ -170,6 +171,8 @@ struct State
   bool start_fullscreen_ui_fullscreen = false;
   bool run_setup_wizard = false;
   bool cleanup_after_update = false;
+  bool suppress_exception_report_prompt = false;
+  bool exception_report_prompt_open = false;
 
 #ifdef __linux__
   bool wayland_workarounds = false;
@@ -2327,6 +2330,45 @@ void Host::ReportErrorAsync(std::string_view title, std::string_view message)
   QMetaObject::invokeMethod(g_main_window, &MainWindow::reportError, Qt::QueuedConnection,
                             title.empty() ? QString() : QString::fromUtf8(title.data(), title.size()),
                             message.empty() ? QString() : QString::fromUtf8(message.data(), message.size()));
+}
+
+void Host::ReportGameException(u32 pc, std::string_view exception_name, std::string_view report)
+{
+  if (!g_main_window || QtHost::s_state.batch_mode || QtHost::s_state.nogui_mode)
+    return;
+
+  const QString qexception = QtUtils::StringViewToQString(exception_name);
+  const QString qreport = QtUtils::StringViewToQString(report);
+
+  Host::RunOnUIThread([pc, qexception, qreport]() {
+    if (QtHost::s_state.suppress_exception_report_prompt || QtHost::s_state.exception_report_prompt_open)
+      return;
+
+    QtHost::s_state.exception_report_prompt_open = true;
+
+    const QString address = QStringLiteral("0x%1").arg(pc, 8, 16, QChar('0')).toUpper();
+    const QString message =
+      QCoreApplication::translate("QtHost", "Exception at %1.\n\n%2\n\nView in log?").arg(address, qexception);
+
+    QMessageBox* msgbox = QtUtils::NewMessageBox(g_main_window, QMessageBox::Warning,
+                                                 QCoreApplication::translate("QtHost", "PS1 Exception"), message,
+                                                 QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes, true);
+
+    QCheckBox* checkbox =
+      new QCheckBox(QCoreApplication::translate("QtHost", "Don't ask again for this session"), msgbox);
+    msgbox->setCheckBox(checkbox);
+
+    QObject::connect(msgbox, &QMessageBox::finished, g_main_window, [checkbox, qreport](int result) {
+      QtHost::s_state.exception_report_prompt_open = false;
+      if (checkbox->isChecked())
+        QtHost::s_state.suppress_exception_report_prompt = true;
+
+      if (static_cast<QMessageBox::StandardButton>(result) == QMessageBox::Yes)
+        LogWindow::showExceptionReport(qreport);
+    });
+
+    msgbox->open();
+  });
 }
 
 void Host::ReportStatusMessage(std::string_view message)

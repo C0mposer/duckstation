@@ -84,6 +84,11 @@ void LogWidget::appendMessage(const QLatin1StringView& channel, quint32 cat, con
   realAppendMessage(channel, cat, message);
 }
 
+void LogWidget::appendManualMessage(const QLatin1StringView& channel, quint32 cat, const QString& message)
+{
+  realAppendMessage(channel, cat, message);
+}
+
 void LogWidget::realAppendMessage(const QLatin1StringView& channel, quint32 cat, const QString& message)
 {
   QTextCursor temp_cursor = textCursor();
@@ -261,6 +266,29 @@ void LogWindow::destroy()
   g_log_window = nullptr;
 }
 
+void LogWindow::showExceptionReport(const QString& report)
+{
+  const bool append_report = (g_log_window == nullptr);
+  if (!g_log_window)
+  {
+    const bool attach_to_main = Core::GetBaseBoolSettingValue("Logging", "AttachLogWindowToMainWindow", true);
+    g_log_window = new LogWindow(attach_to_main);
+  }
+
+  deferredShow();
+
+  if (append_report && g_log_window)
+  {
+    QString message = report;
+    if (!message.endsWith(QChar('\n')))
+      message.append(QChar('\n'));
+
+    g_log_window->m_log_widget->appendManualMessage(
+      QLatin1StringView(Log::GetChannelName(Log::Channel::PS1Exception)),
+      Log::PackCategory(Log::Channel::PS1Exception, Log::Level::Error, Log::Color::StrongRed), message);
+  }
+}
+
 void LogWindow::reattachToMainWindow()
 {
   // Skip when maximized.
@@ -278,7 +306,7 @@ bool LogWindow::deferredShow()
 {
   if (!g_log_window)
     return false;
-  
+
   if (g_log_window->isVisible())
     return true;
 
@@ -398,7 +426,11 @@ void LogWindow::populateFilterMenu(QMenu* filter_menu)
   for (const char* channel_name : Log::GetChannelNames())
   {
     const bool enabled = Core::GetBaseBoolSettingValue("Logging", channel_name, true);
-    QAction* const action = filter_menu->addAction(QString::fromUtf8(channel_name), [channel_name](bool checked) {
+    QString display_name = QString::fromUtf8(channel_name);
+    if (display_name == "PS1Exception"_L1)
+      display_name = tr("Log Exceptions");
+
+    QAction* const action = filter_menu->addAction(display_name, [channel_name](bool checked) {
       Core::SetBaseBoolSettingValue("Logging", channel_name, checked);
       Host::CommitBaseSettingChanges();
       g_core_thread->applySettings(false);

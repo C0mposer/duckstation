@@ -128,6 +128,11 @@ void Host::ReportErrorAsync(std::string_view title, std::string_view message)
     ERROR_LOG("ReportErrorAsync: {}", message);
 }
 
+void Host::ReportGameException(u32 pc, std::string_view exception_name, std::string_view report)
+{
+  ERROR_LOG("ReportGameException: {} at 0x{:08X}\n{}", exception_name, pc, report);
+}
+
 void Host::ReportStatusMessage(std::string_view message)
 {
   INFO_LOG("ReportStatusMessage: {}", message);

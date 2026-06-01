@@ -20,6 +20,7 @@ public:
   ~LogWidget();
 
   void appendMessage(const QLatin1StringView& channel, quint32 cat, const QString& message);
+  void appendManualMessage(const QLatin1StringView& channel, quint32 cat, const QString& message);
 
 protected:
   void changeEvent(QEvent* event) override;
@@ -51,6 +52,7 @@ public:
   static void updateSettings(bool defer_show);
   static bool deferredShow();
   static void destroy();
+  static void showExceptionReport(const QString& report);
 
   ALWAYS_INLINE bool isAttachedToMainWindow() const { return m_attached_to_main_window; }
   void reattachToMainWindow();

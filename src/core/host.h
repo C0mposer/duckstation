@@ -37,6 +37,9 @@ std::optional<std::time_t> GetResourceFileTimestamp(std::string_view filename, b
 /// Displays an asynchronous error on the UI thread, i.e. doesn't block the caller.
 void ReportErrorAsync(std::string_view title, std::string_view message);
 
+/// Reports a PS1 exception to the UI. Hosts may ask the user whether to show the log.
+void ReportGameException(u32 pc, std::string_view exception_name, std::string_view report);
+
 /// Displays a message in either the on-screen display or status bar, depending on host capabilities.
 void ReportStatusMessage(std::string_view message);
 

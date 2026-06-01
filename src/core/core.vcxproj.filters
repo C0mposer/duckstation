@@ -3,6 +3,7 @@
   <ItemGroup>
     <ClCompile Include="system.cpp" />
     <ClCompile Include="cpu_core.cpp" />
+    <ClCompile Include="cpu_exception_report.cpp" />
     <ClCompile Include="cpu_disasm.cpp" />
     <ClCompile Include="bus.cpp" />
     <ClCompile Include="dma.cpp" />
@@ -83,6 +84,7 @@
     <ClInclude Include="save_state_version.h" />
     <ClInclude Include="system.h" />
     <ClInclude Include="cpu_core.h" />
+    <ClInclude Include="cpu_exception_report.h" />
     <ClInclude Include="cpu_types.h" />
     <ClInclude Include="cpu_disasm.h" />
     <ClInclude Include="bus.h" />
